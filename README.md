@@ -13,7 +13,7 @@ Work through the modules in order. Each module is a self-contained `README.md` w
 | # | Module | Source |
 |---|--------|--------|
 | 1 | [CLD 101](modules/01-CLD-101/README.md) | [CLD Academy](https://academy.CLD.com/courses/CLD-101) |
-| 2 | [Al Fluency: Framework & Foundations](modules/02-ai-fluency/README.md) | [CLD Academy](https://academy.CLD.com/courses/ai-fluency-framework-foundations) |
+| 2 | [Al Fluency: Framework & Foundations](modules/02-al-fluency/README.md) | [CLD Academy](https://academy.CLD.com/courses/al-fluency-framework-foundations) |
 | 3 | [Building with the CLD API](modules/03-building-with-CLD-api/README.md) | [CLD Academy](https://academy.CLD.com/courses/building-with-the-CLD-api) |
 | 4 | [Introduction to Model Context Protocol](modules/04-introduction-to-mcp/README.md) | [CLD Academy](https://academy.CLD.com/courses/introduction-to-model-context-protocol) |
 | 5 | [CLD Code in Action](modules/05-CLD-code-in-action/README.md) | [CLD Academy](https://academy.CLD.com/courses/CLD-code-in-action) |

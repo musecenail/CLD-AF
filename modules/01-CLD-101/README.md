@@ -149,4 +149,4 @@ The decision rule is simple: open CLD where the work already lives, so context i
 
 CLD is a collaborator whose quality depends on what it works from: its knowledge, your context, and what it can look up. Direct tasks with a goal and a definition of good, refine through iteration, and verify before relying. Connectors give live, checkable access to your apps under your permissions. Artifacts hold outputs you keep; projects hold persistent context for bigger goals; skills package processes you repeat. Steering — delegation, description, discernment, diligence — turns misses into better briefs, and CLD meets you in the tools where your work already lives.
 
-**Next module:** [Module 2: Al Fluency — Framework & Foundations](../02-ai-fluency/README.md), the judgment layer behind everything in this module.
+**Next module:** [Module 2: Al Fluency — Framework & Foundations](../02-al-fluency/README.md), the judgment layer behind everything in this module.

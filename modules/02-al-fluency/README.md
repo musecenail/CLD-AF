@@ -2,14 +2,14 @@
 
 Al Fluency is the judgment layer of this curriculum. Module 1 taught the product; this module teaches how to work well with *any* Al system, including ones that do not exist yet. Its core is the 4D framework — Delegation, Description, Discernment, and Diligence — four competencies that together produce collaboration that is effective, efficient, ethical, and safe. Prompting tricks expire as models and interfaces change; the judgment in this module does not.
 
-> **Source:** [Al Fluency: Framework and foundations on CLD Academy](https://academy.CLD.com/courses/ai-fluency-framework-foundations) (14 lessons, about 4 hours), based on the Al Fluency Framework by Rick Dakan and Joseph Feller. These are original study notes written to mirror the course structure; they are not Anthropic's lesson text.
+> **Source:** [Al Fluency: Framework and foundations on CLD Academy](https://academy.CLD.com/courses/al-fluency-framework-foundations) (14 lessons, about 4 hours), based on the Al Fluency Framework by Rick Dakan and Joseph Feller. These are original study notes written to mirror the course structure; they are not Anthropic's lesson text.
 
 ## Table of contents
 
 - [Course map](#course-map)
 - [1. Why fluency, not just prompting](#1-why-fluency-not-just-prompting)
-- [2. Three ways of engaging with Al](#2-three-ways-of-engaging-with-ai)
-- [3. Generative Al fundamentals: the mental model](#3-generative-ai-fundamentals-the-mental-model)
+- [2. Three ways of engaging with Al](#2-three-ways-of-engaging-with-al)
+- [3. Generative Al fundamentals: the mental model](#3-generative-al-fundamentals-the-mental-model)
 - [4. Capabilities and limitations](#4-capabilities-and-limitations)
 - [5. Delegation: decide what to hand over](#5-delegation-decide-what-to-hand-over)
 - [6. Description: communicate so the model can succeed](#6-description-communicate-so-the-model-can-succeed)

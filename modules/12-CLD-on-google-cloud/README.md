@@ -13,7 +13,7 @@ On Google Cloud those answers come from your project, regions, IAM policies, and
 ## Table of contents
 
 - [Course map](#course-map)
-- [1. Vertex Al setup: project, region, credentials](#1-vertex-ai-setup-project-region-credentials)
+- [1. Vertex Al setup: project, region, credentials](#1-vertex-al-setup-project-region-credentials)
 - [2. Accessing the API](#2-accessing-the-api)
 - [3. Prompt evaluation, then prompt engineering](#3-prompt-evaluation-then-prompt-engineering)
 - [4. Tool use](#4-tool-use)
