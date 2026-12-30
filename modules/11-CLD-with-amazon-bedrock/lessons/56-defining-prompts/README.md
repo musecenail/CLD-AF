@@ -12,15 +12,17 @@
 - Building a document-formatting prompt that orchestrates the server's own tools
 - Testing prompts in the inspector before any client consumes them
 
-## The case for published prompts
+MCP servers can define prompts — pre-written, high-quality instructions that clients can use instead of writing their own prompts from scratch. Think of prompts as carefully crafted templates that give better results than what users might write on their own. Tools give CLD capabilities and resources give it data; prompts give it *instructions*.
 
-Tools give CLD capabilities; resources give it data. **Prompts** give it *instructions* — carefully written, tested templates that a server publishes for the workflows it knows best. The motivation is quality asymmetry. A user who wants a document converted to markdown will type something like "convert report.pdf to markdown," and CLD will do a reasonable job. A server author who has run that task a hundred times knows the edge cases: preserve tables, infer heading levels from structure, do not invent content, save the result back, show the final version without commentary. Encoding that knowledge once, in a template every client can invoke, beats hoping each user rediscovers it.
+## Why Use Prompts?
 
-This makes prompts the user-facing primitive of MCP. Tools are model-controlled, resources are application-controlled, and prompts are user-controlled — typically surfaced as slash commands the user explicitly chooses. The server author does the prompt engineering; the user just picks the command and fills in a parameter or two.
+Let's say you want CLD to reformat a document into markdown. You could just ask "Convert report.pdf to markdown" and it would work fine. But you'd probably get much better results with a thoroughly tested, detailed prompt that covers edge cases and gives specific formatting instructions — preserve tables, infer heading levels from structure, don't invent content, save the result back, show the final version without commentary.
 
-## Defining a prompt
+The idea is simple: as MCP server developers, we can spend time crafting and testing really good prompts, then make them available to anyone using our server. Users get better results without having to become prompt engineering experts themselves. This makes prompts the user-facing primitive of MCP: tools are model-controlled, resources are application-controlled, and prompts are user-controlled — typically surfaced as slash commands the user explicitly chooses. You do the prompt engineering; the user just picks the command and fills in a parameter or two.
 
-The decorator pattern matches tools and resources. A prompt function takes typed, described parameters and returns a list of messages ready to send to CLD:
+## Defining a Prompt
+
+Prompts use a similar decorator pattern to tools and resources. Here's the basic structure:
 
 ```python
 from mcp.server.fastmcp.prompts import base
@@ -33,14 +35,22 @@ from mcp.server.fastmcp.prompts import base
 def format_document(
     doc_id: str = Field(description="Identifier of the document to format"),
 ) -> list[base.Message]:
+    # Return a list of messages
     ...
 ```
 
-Two things to note. First, the return type is a **list of messages**, not a string. That allows multi-turn templates — a user message, a primed assistant reply, a follow-up — when a workflow benefits from staging. Simple prompts return a single `base.UserMessage`. Second, the `base` module import (`from mcp.server.fastmcp.prompts import base`) provides the message types; forgetting it is the most common stumble in this lesson.
+Two things to note. First, the function returns a list of messages that can be sent directly to CLD — not a string. This lets you build complex prompts with multiple user and assistant messages if needed, staging a workflow across turns; simple prompts return a single `base.UserMessage`. Second, remember to import the base module for message types (`from mcp.server.fastmcp.prompts import base`); forgetting it is the most common stumble in this lesson.
 
-## Building the format prompt
+## Building the Format Prompt
 
-The document server's prompt reformats a document into markdown. The workflow it encodes: identify the document, read it with the server's read tool, restructure it with proper markdown, save it back with the edit tool, and present the result. The template interpolates the document ID into instructions that walk CLD through exactly that:
+For our document server, we'll create a prompt that reformats documents into markdown. The prompt needs to:
+
+- Take a document ID as input
+- Use the read_doc_contents tool to get the document
+- Reformat it with proper markdown syntax
+- Save the changes back to the document
+
+Here's how the implementation looks:
 
 ```python
 @server.prompt(
@@ -66,22 +76,24 @@ reply with the final formatted document only, without explaining your edits.
     return [base.UserMessage(instructions)]
 ```
 
-Observe what the template is doing beyond the user's one-liner. It sequences the tools (read before edit), sets a fidelity constraint (presentation, not content), names the structural elements to introduce, and controls the output format (final document, no commentary). It also refers to the server's own tools by role, which is the specialization advantage: the prompt author knows exactly which tools exist and how they behave, so the instructions can be precise instead of generic.
+Observe what the template is doing beyond the user's one-liner. It sequences the tools (read before edit), sets a fidelity constraint (presentation, not content), names the structural elements to introduce, and controls the output format (final document, no commentary). It also refers to the server's own tools by role, which is the specialization advantage: as the prompt author you know exactly which tools exist and how they behave, so your instructions can be precise instead of generic.
 
 Parameter interpolation is plain string formatting — the `doc_id` the user supplies lands inside the instructions. Keep parameters few and well-described; every parameter is a question the client UI must ask the user.
 
-## Testing in the inspector
+## Testing the Prompt
 
-Start the inspector (`uv run mcp dev mcp_server.py`, or the npx variant) and open the **Prompts** tab. Your `format` prompt appears with a form for its parameter; enter a document ID such as `outlook.pdf` and generate. The inspector displays the exact message list the prompt produces, so you can verify interpolation and read the final instructions as CLD will receive them. This is the prompt equivalent of the tool tests from earlier: catch a missing instruction or a broken placeholder here, not in a live conversation.
+Once you've defined your prompt, you can test it using the MCP Inspector. Start the inspector (`uv run mcp dev mcp_server.py`, or the npx variant), navigate to the Prompts tab, select your prompt, and provide the required parameters — enter a document ID such as `outlook.pdf` and generate.
 
-## Why this primitive matters
+The inspector will show you the generated messages that would be sent to CLD. You can verify that parameter interpolation works correctly and that your prompt contains all the necessary instructions, reading the final text exactly as CLD will receive it. This is the prompt equivalent of the tool tests from earlier: catch a missing instruction or a broken placeholder here, not in a live conversation.
 
-- **Quality control** — prompts are crafted and tested by the server author before users ever see them.
-- **Consistency** — every user gets the same proven instructions instead of improvising variations.
-- **Specialization** — templates can assume the server's domain and tools, and say so explicitly.
-- **Reusability** — any client connected to the server can offer the same commands; the prompt travels with the capability.
+## Key Benefits
 
-Prompts pay off most when a server has a focused domain — document management, data analysis, code generation — where the author genuinely knows the best way to ask. A generic server gains little; a specialized one can encode its expertise as commands.
+- **Quality Control** — server authors can test and refine prompts before users see them
+- **Consistency** — everyone gets the same high-quality prompt instead of improvising variations
+- **Specialization** — prompts can be tailored to your server's specific domain and capabilities, and can assume its tools
+- **Reusability** — multiple client applications can use the same well-crafted prompts; the prompt travels with the capability
+
+Prompts are particularly valuable when your MCP server has a specific focus area — like document management, data analysis, or code generation. You can provide users with battle-tested prompts that leverage your server's tools effectively. A generic server gains little from them; a specialized one can encode its expertise as commands.
 
 ## Key takeaways
 

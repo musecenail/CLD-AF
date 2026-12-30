@@ -11,55 +11,56 @@
 - The four qualities of effective agents: focused toolsets in loops, context gathering, high-value/low-risk tasks, and continuous evaluation
 - How to apply these qualities when designing your own agents
 
-## Observe first, then act
+After exploring CLD Code and Computer Use, we can identify key patterns that reveal what makes agents successful. Both tools demonstrate a systematic approach to problem-solving that relies on focused tool usage, environmental awareness, and iterative execution. The course closes by stepping back from two very different systems — one editing a codebase, one driving a desktop — and asking what makes both work.
 
-The course closes by stepping back from two very different systems — CLD Code editing a codebase, computer use driving a desktop — and asking what makes both work. The answer starts with a small observation. Asked to add a test for a specific corner case, CLD Code made four tool calls: two to read existing files, one to update a file, and one to run the tests. Three of the four were purely information gathering. Only one modified anything.
+## How Agents Work in Practice
 
-That ratio is the signature of effective agent behavior: **observe first, then act**. The agent spends most of its effort building an accurate picture of the environment — the existing code, the current state, the success criteria — and acts only once it understands what it is changing. Computer use shows the same pattern in visual form: nearly every action returns a screenshot, so the agent constantly re-observes the interface and adjusts. The feedback loop is not overhead; it is the mechanism by which the agent stays oriented in an environment it cannot see except through its tools.
+When CLD was asked to add a test for a specific corner case, it followed a clear pattern of tool usage. The agent made four distinct tool calls: two to read existing files, one to update a file, and one to run tests. This breakdown reveals something important about agent behavior.
 
-## Comparing the two systems
+Three of these calls were purely about gathering information from the environment — understanding the existing codebase before making changes. Only one call actually modified the environment. This pattern of "observe first, then act" appears consistently across both CLD Code and Computer Use. That ratio is the signature of effective agent behavior: the agent spends most of its effort building an accurate picture of the environment — the existing code, the current state, the success criteria — and acts only once it understands what it's changing.
 
-CLD Code and computer use look different on the surface but share their deep structure:
+Computer Use follows the same approach when testing web applications. Each tool call returns a screenshot, giving CLD immediate visual feedback about the current state of the interface. This constant feedback loop allows the agent to understand what's happening and adjust its next actions accordingly. The feedback loop is not overhead; it's the mechanism by which the agent stays oriented in an environment it cannot see except through its tools.
 
-- **Tool-based execution in loops.** Both act exclusively through tools, iterating until success criteria are met, an error intervenes, or a limit is reached.
-- **Environmental context, gathered live.** Neither relies on an exhaustive prompt or a retrieval pipeline prepared in advance. They pull context from the environment through tool interactions, as needed, in the form the environment actually presents it.
-- **Focused toolsets.** Each has a small number of well-defined tools with clear purposes — file operations and shell for one, mouse/keyboard/screenshot for the other.
-- **High-value tasks.** Both take on complex, knowledge-intensive work that would otherwise consume skilled human time.
-- **Low error costs.** Computer use in an isolated container has very low error costs — a wrong click harms nothing. CLD Code's are low but not negligible: a bad edit is caught by tests and version control, yet it can waste time or, unreviewed, ship. The difference in error cost explains the difference in guardrails each system needs.
+## Comparing Agent Approaches
 
-## The four qualities of effective agents
+Both CLD Code and Computer Use share several fundamental characteristics that make them effective:
 
-### 1. Focused tool sets running in loops
+- **Tool-based execution:** Both systems use tools extensively and run them in loops until reaching success criteria or hitting an error
+- **Environmental context:** Rather than relying on detailed prompts or RAG processes, they gather context directly through tool interactions — pulling it live, as needed, in the form the environment actually presents it
+- **Focused toolsets:** Each agent has a small, well-defined set of tools with clear purposes — file operations and shell for one, mouse, keyboard, and screenshot for the other
+- **High-value, low-risk tasks:** Both tackle complex problems where mistakes are manageable — knowledge-intensive work that would otherwise consume skilled human time
+- **Low error costs:** Computer Use has very low error costs, since a wrong click in an isolated container harms nothing, while CLD Code has low but not negligible costs — a bad edit is caught by tests and version control, yet it can waste time or, unreviewed, ship. The difference in error cost explains the difference in guardrails each system needs.
 
-Agents work best with a small number of simple, well-defined tools, executed in a loop until success criteria are met, an error occurs, or an iteration limit stops the run. Simplicity compounds: each tool is easy for the model to choose correctly, and the loop provides course correction — a failed test or an unexpected screenshot becomes input to the next iteration rather than a terminal failure. When designing your own agent, resist the urge to expose fifty tools; a handful of composable primitives, clearly described, outperforms a sprawling API surface. Always include the stopping conditions: an agent without an iteration limit or success criteria is a loop looking for somewhere to go wrong.
+## Key Qualities of Effective Agents
 
-### 2. Context is everything
+Based on these observations, successful agents share four critical qualities:
 
-CLD has no inherent knowledge of your environment — your codebase, your documents, your desktop, your data. Everything it knows about the task's specifics arrives through tools that read the environment's current state. Agent performance is therefore bounded by context-gathering quality: if the tools cannot surface the relevant state, or the agent does not think to look, no amount of model capability compensates. Design tools that make observation cheap and informative (read the file, list the directory, screenshot the screen), and expect — even encourage — the agent to spend most of its calls looking before it acts.
+### Focused Tool Sets Running in Loops
 
-### 3. High-value tasks with low error costs
+Agents work best with a small number of simple, well-defined tools. They keep executing these tools until reaching an iteration limit, encountering an error, or meeting success criteria. This iterative approach allows for course correction and refinement — simplicity compounds, because each tool is easy for the model to choose correctly, and a failed test or an unexpected screenshot becomes input to the next iteration rather than a terminal failure.
 
-Agents excel where the work is complex and knowledge-intensive but mistakes are survivable. Writing code is the archetype: it demands real expertise, yet errors are caught by tests, review, and version control before they can do damage. QA testing in a disposable container is similar. The inverse — high-stakes decisions where an error carries serious economic or safety consequences — is where agents should not operate autonomously, however capable they seem. Before deploying an agent, price its errors honestly: what happens when it is wrong, who notices, and how expensive is recovery? If those answers are uncomfortable, add human gates or choose a different task.
+### Context is Everything
 
-### 4. Continuous evaluation
+CLD has no inherent knowledge of your specific environment. It needs tools to read from and understand the current state of whatever system it's working with. The quality of context gathering directly impacts agent performance. When you design your own agents, treat the context-gathering tools — read, search, screenshot, inspect — as first-class parts of the toolset, not afterthoughts, and let the agent pull context as needed instead of trying to front-load everything into the prompt.
 
-The only reliable way to build an effective agent is to test it rigorously and repeatedly. Define evaluation criteria that reflect real scenarios, run the agent against them, and treat failures as design feedback about prompts, tool descriptions, and toolsets — the three levers you actually control. Evaluation is not a pre-launch checkbox; models, tools, and environments all change, and an agent that was reliable last quarter can drift. The feedback loop of measure, diagnose, adjust, and re-measure is what separates a demo from a dependable system.
+### High Value Tasks with Low Error Costs
 
-## Putting it together
+Agents excel at complex, knowledge-intensive work where mistakes won't cause major damage. Writing code is a perfect example — it requires significant expertise, but errors can be caught and fixed without catastrophic consequences. Avoid using agents for high-stakes decisions where errors could have serious economic or safety impacts. Before you point an agent at a task, ask what a mistake costs and how you'll catch it; if the answer is "a lot" and "maybe we won't," add guardrails, human review, or a different approach entirely.
 
-CLD Code and computer use work well not because of any single trick, but because they are built around these principles: few and focused tools, relentless context gathering, tasks chosen for high value and low error cost, and — behind the scenes — continuous evaluation of exactly the behaviors this course demonstrated. When you build agents of your own, whether on Bedrock with hand-written tools, MCP servers, or a computer-use environment, designing for those four qualities is the difference between an agent that impresses in a demo and one you can trust in production.
+### Continuous Evaluation
+
+The only reliable way to build effective agents is through rigorous testing. Create evaluation criteria and continuously test your agent's performance against real scenarios. This feedback loop is essential for identifying weaknesses and improving reliability — and it extends to testing your prompts and tool descriptions themselves, since those are part of the agent's behavior too. An agent you aren't evaluating is an agent whose quality you're guessing at.
+
+Understanding these patterns helps explain why CLD Code and Computer Use work so well — they're designed around these fundamental principles of effective agent architecture. When building your own agents, keep these qualities in mind to create systems that are both powerful and reliable: give the agent a small, focused toolset and a loop to run it in, tools to gather context before acting, tasks where the value is high and the cost of error is low, and an evaluation loop that tells you whether any of it is actually working.
 
 ## Key takeaways
 
-- Effective agents observe first and act second; most tool calls gather context.
-- CLD Code and computer use share tool-loop execution, live context gathering, focused toolsets, and low error costs.
-- Keep toolsets small and loops bounded by success criteria, errors, and iteration limits.
-- Context quality bounds agent performance; make observation cheap.
-- Choose high-value tasks where errors are survivable; gate or avoid high-stakes autonomy.
-- Evaluate continuously against real scenarios, and iterate on prompts and tool descriptions.
+- Effective agents observe first, then act: most tool calls gather context, few modify the environment.
+- CLD Code and computer use share the same deep structure — tools in loops, live environmental context, focused toolsets, high-value tasks, low error costs.
+- Quality one and two: small, well-defined toolsets run iteratively, and context gathering that determines performance.
+- Quality three: aim agents at high-value work where mistakes are cheap to catch and fix; keep them away from high-stakes decisions.
+- Quality four: continuous evaluation against real scenarios, including your prompts and tool descriptions.
 
 ---
-
-**Module complete.** You have finished Module 11: CLD with Amazon Bedrock — from accessing the API through tool use, RAG, MCP, CLD Code, and computer use, to the design qualities of effective agents.
 
 **Previous:** [Lesson 64: How computer use works](../64-how-computer-use-works/README.md) · [Back to module overview](../../README.md)

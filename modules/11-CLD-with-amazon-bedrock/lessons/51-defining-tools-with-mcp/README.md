@@ -12,28 +12,32 @@
 - The implementation details that make tools usable by the model: names, descriptions, typed parameters, error handling
 - A look-alike decorator in a different SDK that is easy to confuse with this one
 
-## Why use the SDK
+Building an MCP server becomes much simpler when you use the official MCP Python SDK. Instead of manually writing complex JSON schemas for tools — and keeping them in sync with the functions that execute them, the way you did earlier in this course — you define tools with decorators and let the SDK handle the heavy lifting.
 
-Earlier in the course, defining a tool meant writing its JSON schema by hand and keeping it in sync with the function that executes it. The MCP project publishes official SDKs for several languages, and the Python SDK removes most of that friction:
+In this example, we're creating an MCP server that manages document operations. The server will have two main tools: one to read document contents and another to update them. All documents exist in memory as a simple dictionary where keys are document IDs and values are the content strings.
 
-- **Minimal boilerplate** to stand up a server.
-- **Automatic schema generation** — the JSON schema CLD sees is derived from your Python function signature.
-- **Decorator-based tool definition** — annotate a function and it becomes a tool.
-- **Validation and error handling** — arguments are checked against the declared types before your code runs, and exceptions you raise are turned into proper protocol errors.
+## MCP Python SDK Benefits
 
-The net effect: a tool definition shrinks from dozens of lines of schema to a decorated function whose signature *is* the schema.
+The MCP project provides official SDKs for building servers and clients across multiple programming languages. Using the Python SDK offers several advantages:
 
-## Setting up the server
+- Creates MCP servers with minimal boilerplate code
+- Automatically generates JSON schemas from Python function signatures — the schema CLD sees is derived from your function
+- Simplifies tool definition through decorators: annotate a function and it becomes a tool
+- Handles type validation and error handling — arguments are checked against the declared types before your code runs, and exceptions you raise become proper protocol errors
 
-One version detail matters. The course targets **version 1** of the MCP Python SDK, where the high-level server class is `FastMCP`. Version 2 renamed that class, so the import below fails there. Pin the SDK below version 2:
+Here's how easy it is to define a tool with the SDK. The `@mcp.tool` decorator, combined with type hints and field descriptions, automatically creates the proper tool schema that CLD can understand and use. A tool definition shrinks from dozens of lines of schema to a decorated function whose signature *is* the schema.
+
+## Setting Up the Server
+
+This course uses version 1 of the MCP Python SDK, where the high-level server class is `FastMCP`. Version 2 renamed that class, so the import below fails there. If you set up the project yourself, keep the SDK below version 2:
 
 ```bash
 uv add "mcp[cli]<2"
-# or, with pip:
-pip install "mcp[cli]<2"
 ```
 
-The server itself is a few lines. Documents live in a plain dictionary mapping document IDs to content strings — the in-memory store from the project setup:
+With pip, the same pin is `pip install "mcp[cli]<2"`.
+
+The basic server setup requires just a few lines:
 
 ```python
 from mcp.server.fastmcp import FastMCP
@@ -49,11 +53,11 @@ documents = {
 }
 ```
 
-Setting `log_level="ERROR"` keeps routine server chatter out of the terminal, which matters because the server will be launched as a subprocess of the CLI and its output would otherwise interleave with the chat.
+Setting `log_level="ERROR"` keeps routine server chatter out of your terminal, which matters because the server will be launched as a subprocess of the CLI and its output would otherwise interleave with the chat.
 
-## The read tool
+## Implementing the Read Tool
 
-The first tool lets CLD fetch a document by ID:
+The first tool allows CLD to read document contents by providing a document ID:
 
 ```python
 @server.tool(
@@ -68,16 +72,16 @@ def read_document(
     return documents[doc_id]
 ```
 
-Every element of this definition earns its place:
+The tool definition includes:
 
-- **Name** — a clear verb phrase the model can match against its intent.
-- **Description** — one sentence explaining what the tool does; this is what CLD reads when deciding whether to call it.
-- **Typed parameter with a `Field` description** — the `str` annotation becomes the schema's type, and the description tells the model what value to supply, including an example format.
-- **Error handling** — an unknown ID raises `ValueError` with a message naming the bad ID. The SDK converts that into a tool error the model can see and react to, rather than crashing the server.
+- A clear name that describes the action — a verb phrase the model can match against its intent
+- A description explaining what the tool does — this is what CLD reads when deciding whether to call it
+- Typed parameters with field descriptions — the `str` annotation becomes the schema's type, and the description tells the model what value to supply, including an example format
+- Error handling for invalid document IDs — an unknown ID raises `ValueError` naming the bad ID, and the SDK converts that into a tool error the model can see and react to, rather than crashing the server
 
-## The edit tool
+## Implementing the Edit Tool
 
-The second tool performs find-and-replace editing:
+The second tool performs simple find-and-replace operations on document content:
 
 ```python
 @server.tool(
@@ -97,19 +101,21 @@ def edit_document(
     return f"Updated {doc_id}"
 ```
 
-Three parameters — which document, what to find, what to put in its place — and the implementation is Python's built-in string replacement. Two details are worth copying into your own tools. First, the `old_text` description warns that matching is exact, whitespace included; models edit far more reliably when the contract is stated in the schema rather than discovered through failures. Second, checking that `old_text` actually occurs turns a silent no-op into an explicit error the model can correct, typically by re-reading the document and trying again with the real text.
+This tool takes three parameters: the document ID, the text to find, and the replacement text. The implementation uses Python's built-in string `replace()` method for simplicity. Two details are worth copying into your own tools. First, the `old_text` description warns that matching is exact, whitespace included — models edit far more reliably when the contract is stated in the schema rather than discovered through failures. Second, checking that `old_text` actually occurs turns a silent no-op into an explicit error the model can correct, typically by re-reading the document and trying again with the real text.
 
-## Implementation checklist
+## Key Implementation Details
 
-- Import `Field` from pydantic for parameter descriptions.
-- Annotate every parameter with a type hint; the SDK builds the JSON schema from the signature.
-- Give each tool a descriptive name and a description written for the model, not for a human API consumer.
-- Validate inputs and raise errors with messages that help the model recover.
-- Remember the schema is generated — if the model's calls look wrong, inspect the generated schema (the next lesson's inspector does exactly this).
+When defining tools with the MCP SDK, remember these important points:
 
-## Not to be confused with the Agent SDK's `@tool`
+- Import `Field` from pydantic to add parameter descriptions
+- Use type hints to specify parameter types — the SDK builds the JSON schema from the signature
+- Include error handling for edge cases, with messages that help the model recover
+- Write clear, descriptive tool names and descriptions, written for the model rather than for a human API consumer
+- The MCP Python SDK automatically converts your function signature into the proper JSON schema — so if the model's calls look wrong, inspect the generated schema (the next lesson's inspector does exactly this)
 
-The `@mcp.tool` decorator and its signature-driven schema generation belong to the MCP Python SDK. The CLD Agent SDK offers a separate `@tool` decorator for custom tools, and it works differently: you pass an explicit `input_schema` argument instead of annotating parameters with pydantic `Field`. In Python that schema is a dict mapping parameter names to types — `{"latitude": float}` — which the Agent SDK expands into JSON Schema, or a full JSON Schema dict when you need enums, ranges, optional fields, or nested objects. The decorators look alike, so when reading tool code, check which SDK it imports before assuming how the schema is defined.
+The MCP Python SDK dramatically reduces the complexity of creating tools compared to manually writing JSON schemas. What used to require dozens of lines of schema definition now takes just a few lines of decorated Python functions.
+
+One warning before you move on: the `@mcp.tool` decorator and its signature-based schema generation come from the MCP Python SDK. The CLD Agent SDK provides a separate `@tool` decorator for defining custom tools, and it expects an explicit `input_schema` argument rather than pydantic `Field` annotations on the function signature. In Python that schema is a dict mapping parameter names to types, like `{"latitude": float}`, which the Agent SDK converts to JSON Schema for you, or a full JSON Schema dict when you need enums, ranges, optional fields, or nested objects. When you read tool code elsewhere, check which SDK it imports, since the two decorators are easy to confuse.
 
 ## Key takeaways
 

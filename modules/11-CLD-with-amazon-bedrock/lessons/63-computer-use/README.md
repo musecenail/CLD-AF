@@ -12,64 +12,74 @@
 - The structured process CLD follows when testing
 - The isolated setup computer use requires, its residual risks, and best practices
 
-## From describing to doing
+Computer use is a powerful feature that lets CLD interact directly with desktop environments, essentially giving it the ability to control a computer like a human would. This opens up entirely new possibilities for automation, testing, and complex workflows that go beyond simple text generation. Most of this course has CLD producing text or code that something else executes; computer use removes that indirection. The roadmap for this section is a demonstration first, then how computer use works underneath, then setting up a reference implementation.
 
-Most of this course has CLD producing text or code that something else executes. **Computer use** removes that indirection: CLD interacts with a desktop environment the way a person would. It can:
+## What Computer Use Can Do
 
-- take **screenshots** to see what is on screen;
-- **click** buttons, links, and other elements;
-- **type** into forms and applications, including special keys;
-- **navigate** between applications and browser tabs;
-- follow **multi-step processes** that require visual feedback at each stage — act, look, decide, act again.
+Instead of just describing what to do or generating code, CLD can actually perform tasks by:
 
-That perception–action loop is what distinguishes computer use from API tool use. There is no schema for "the button in the corner"; CLD must locate elements visually and verify outcomes from pixels. It is slower and less precise than a purpose-built API, but it works on *any* interface, including ones with no API at all. Quality-assurance testing is the flagship use case: exercising a user interface and confirming it behaves as expected is inherently visual work.
+- Taking screenshots to see what's on screen
+- Clicking buttons and links
+- Typing text into forms and applications, including special keys
+- Navigating between different applications and browser tabs
+- Following multi-step processes that require visual feedback — act, look, decide, act again
 
-## Worked example: QA-testing an autocomplete
+That perception–action loop is what distinguishes computer use from API tool use. There's no schema for "the button in the corner"; CLD must locate elements visually and verify outcomes from pixels. It's slower and less precise than a purpose-built API, but it works on *any* interface, including ones with no API at all. This makes it particularly valuable for tasks like quality assurance testing, where you need to interact with a user interface and verify that everything works as expected — inherently visual work.
 
-Suppose you have built a React component with `@` mention autocomplete — type `@`, pick a file or resource, and a mention chip lands in the text area. It looks fine in a quick manual check, but edge cases lurk. Instead of clicking through scenarios yourself, you give CLD with computer use a set of explicit test cases:
+## Real-World Example: Automated QA Testing
 
-1. Typing "Did you read @" should display the autocomplete options.
-2. Pressing Enter should add the highlighted mention to the text area.
-3. After adding mentions, pressing backspace should show the autocomplete list **in the correct position**.
+Here's a practical scenario that shows the power of computer use. Imagine you've built a React component with an autocomplete feature — users can type `@` to mention files or resources, and a mention chip lands in the text area. The component seems to work fine at first glance, but you want to thoroughly test it for edge cases.
 
-CLD works through them systematically — typing, pressing keys, screenshotting the result of each step. In the lesson's run, the first two cases pass. The third fails: after backspacing, the autocomplete dropdown renders at the top of the page instead of anchored near the cursor. That is precisely the class of bug manual testing misses — a visual positioning defect that only appears in a specific interaction sequence — and CLD's report documents it with the failing state captured.
+Rather than manually testing every scenario yourself, you can set up CLD with computer use to handle the QA process. You provide CLD with specific test cases to run:
 
-## How the testing process runs
+1. Verify that typing "Did you read @" displays autocomplete options
+2. Test that pressing Enter properly adds a mention to the text area
+3. Check that pressing backspace after adding mentions shows the autocomplete list in the correct position
 
-Given a testing task, CLD follows a recognizable structure:
+CLD will systematically work through each test case, taking screenshots, interacting with the interface, and documenting what happens. In this example, CLD discovered that while the first two tests passed, the third one failed — the autocomplete dropdown was appearing in the wrong location, at the top of the page instead of anchored near the cursor, when users pressed backspace. That's precisely the class of bug manual testing misses: a visual positioning defect that only appears in a specific interaction sequence, and CLD's report documents it with the failing state captured.
 
-1. Opens a browser and navigates to the application.
-2. Executes each test case step by step, using keyboard and mouse actions.
-3. Takes screenshots to verify visual behavior after actions.
-4. Refreshes the page between tests so each case starts from a clean state.
-5. Documents results case by case — what passed, what failed, with specifics.
-6. Produces a summary report with actionable findings.
+## How the Testing Process Works
 
-Two advantages compound here. Coverage: CLD will patiently run the tedious permutations a human tester skips. Consistency: the same cases can be re-run after every change, turning an ad-hoc manual check into a repeatable regression pass — including for visual behavior that unit tests cannot see.
+When you give CLD a testing task, it follows a structured approach:
 
-## Setup and safety
+- Opens a browser and navigates to your application
+- Executes each test case step by step, using keyboard and mouse actions
+- Takes screenshots to verify visual behavior after actions
+- Refreshes the page between tests to ensure clean state
+- Documents results with specific details about what passed or failed
+- Provides a summary report with actionable findings
 
-Computer use runs in an **isolated environment**, and that isolation is not optional decoration. The typical setup is a Docker container running a desktop environment, with a browser CLD controls and a chat interface through which you give instructions. The container bounds the blast radius: CLD's clicks and keystrokes land inside a disposable machine, not on your workstation.
+The key advantage is that CLD can catch issues you might miss during manual testing, and it can run the same tests consistently every time you make changes to your code. Two advantages compound here: coverage — CLD will patiently run the tedious cases — and consistency, since the same steps run the same way on every pass.
 
-Isolation lowers risk; it does not eliminate it. CLD can sometimes follow instructions embedded in a webpage or image it encounters — prompt injection through the visual channel — so sensitive data and credentials should stay out of the container entirely, and the environment should have no access you would not grant a stranger. Anthropic publishes security considerations for computer use; read them before deploying it against anything real.
+## Setting Up Computer Use
 
-## Best practices
+Computer use runs in an isolated environment for security. The typical setup involves:
 
-- **Be specific** about what to test or accomplish; vague goals produce wandering behavior.
-- **State success criteria** for each task so pass/fail is decidable from screenshots.
-- **Break complex workflows into smaller steps**, each verifiable on its own.
-- **Always isolate** — container or VM, no sensitive data inside.
-- **Review findings and verify important results manually**; treat CLD's report as evidence to check, not ground truth.
+- A Docker container running a desktop environment
+- A browser instance that CLD can control
+- A chat interface where you give CLD instructions
 
-Computer use marks a genuine capability shift: from generating text *about* tasks to performing them in real interfaces. Used for QA, repetitive workflow automation, and exploring unfamiliar applications, it saves substantial time while producing documented, repeatable results — provided the isolation and review disciplines above are respected.
+The container lowers the risk to your data and system, but some risk remains. CLD sometimes follows instructions it finds in a webpage or image, so keep sensitive data out of the container, and never give it access to sensitive accounts. Read the security considerations in the platform documentation before you start.
+
+## Best Practices for Computer Use
+
+When working with computer use, keep these guidelines in mind:
+
+- Be specific about what you want CLD to test or accomplish
+- Provide clear success criteria for each task
+- Break complex workflows into smaller, manageable steps
+- Always run computer use in isolated environments
+- Review CLD's findings and verify important results manually
+
+Computer use represents a significant step forward in Al capabilities, moving from generating text about tasks to actually performing them. Whether you're doing QA testing, automating repetitive workflows, or exploring complex applications, it can save substantial time while providing consistent, documented results.
 
 ## Key takeaways
 
-- Computer use lets CLD operate a desktop: screenshots, clicks, typing, navigation, in a perception–action loop.
-- It works on any interface, API or not; QA testing is the flagship application.
-- The autocomplete example shows it catching a visual positioning bug manual testing missed.
-- Testing runs are structured: navigate, execute cases, screenshot, reset state, report.
-- Always run it isolated, keep sensitive data out, and verify important findings yourself.
+- Computer use lets CLD operate a desktop directly: screenshots, clicks, typing, navigation, in a perception–action loop.
+- It works on any interface, including ones with no API, at the cost of speed and precision versus purpose-built tools.
+- The QA example caught a real visual bug — autocomplete mispositioned after backspace — that manual testing had missed.
+- Run it isolated in a container, keep sensitive data and accounts out, and verify important findings yourself.
+- Specific instructions and clear success criteria make the difference between a useful run and a wandering one.
 
 ---
 

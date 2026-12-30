@@ -12,62 +12,72 @@
 - The execution environment: a containerized desktop your infrastructure drives on CLD's behalf
 - Getting started with the reference implementation, including credential and port-binding safety details
 
-## The core idea: same foundation
+Computer use in CLD works exactly like regular tool use — it's built on the same foundation you're already familiar with. The key difference is that instead of calling a weather API or database function, CLD is making requests to control a computer interface. CLD doesn't reach out and move a mouse; it emits tool-use requests, your infrastructure executes them against a desktop environment, and the results — usually screenshots — come back as tool results. Understanding that indirection is the key to both using computer use well and reasoning about its safety: every action passes through code you control, where it can be logged, constrained, or refused.
 
-Computer use feels like a new capability, but mechanically it is the tool use you have used all course. CLD does not reach out and move a mouse. It emits tool-use requests, your infrastructure executes them against a desktop environment, and the results — usually screenshots — come back as tool results. Understanding that indirection is the key to both using computer use well and reasoning about its safety: every action passes through code you control, where it can be logged, constrained, or refused.
+## Tool Use Refresher
 
-## Tool use refresher
+Before diving into computer use, let's quickly review how standard tool use works. When you want CLD to use a tool, you send a request that includes both a user message and a tool schema. The tool schema describes the additional functionality you want to expose to CLD.
 
-The standard loop, with a weather tool as the example:
+Here's the typical flow:
 
-1. You send CLD a user message plus the schemas of the tools it may use.
-2. CLD decides a tool is needed to answer.
-3. CLD responds with a tool-use request: the tool name and its inputs (for example, `get_weather` with a location).
-4. Your server executes the function and obtains the result.
-5. You return the result to CLD, which continues — answering, or requesting another tool.
+1. You send CLD a question along with available tool schemas
+2. CLD analyzes the request and decides it needs to use a tool
+3. CLD responds with a tool use request containing the tool name and required inputs
+4. Your server executes the tool function and returns the result
+5. You send the tool result back to CLD, which continues — answering, or requesting another tool
 
-Nothing in that loop is specific to weather. Swap the function and you have database access, code execution, or — the case at hand — desktop control.
+For example, if you ask about weather in San Francisco, CLD might call a `get_weather` function with the location parameter, your server fetches the weather data, and you return the result to CLD. Nothing in that loop is specific to weather: swap the function and you have database access, code execution, or — the case at hand — desktop control.
 
-## The computer tool schema
+## Computer Use: Same Flow, Different Tool
 
-Enabling computer use means including a special, deliberately minimal tool definition in your request: essentially a tool type (versioned, such as `computer_20250124`) plus the display dimensions CLD should assume. Behind the scenes that stub expands into a comprehensive specification describing the full action vocabulary:
+Computer use follows this exact same pattern. The difference is in what the "tool" actually does — instead of fetching weather data, it simulates computer interactions like mouse clicks and keyboard input.
 
-- mouse movement and clicks, with coordinates;
-- keyboard input, including key combinations;
-- screenshots;
-- scrolling and other interface interactions;
-- parameters such as the action to perform, target coordinates, text to type, and durations for waits or drags.
+When you enable computer use, you send CLD a special tool schema that gets automatically expanded behind the scenes. What starts as a simple schema on your end — essentially a versioned tool type, such as `computer_20250124`, plus the display dimensions CLD should assume — becomes a comprehensive interface that tells CLD it can perform actions like:
 
-You send the small schema; the platform supplies the detailed one CLD was trained to use. The display size you declare matters because coordinates are interpreted against it — screenshots returned to CLD and click coordinates it emits share that frame of reference, so the declared dimensions must match the actual desktop your environment renders.
+- Mouse movements and clicks, with coordinates
+- Keyboard input and key combinations
+- Taking screenshots
+- Scrolling and other interface interactions
+- Parameters such as the action to perform, target coordinates, text to type, and durations for waits or drags
 
-## The execution environment
+The tool schema you send is minimal, but it automatically converts into a detailed specification that includes all the computer interaction capabilities CLD needs. The display size you declare matters because coordinates are interpreted against it — screenshots returned to CLD and click coordinates it emits share that frame of reference, so the declared dimensions must match the actual desktop your environment renders.
 
-Something must turn tool requests into real input events. The reference implementation runs a Docker container containing a desktop environment with Firefox, plus the glue code that simulates keypresses and mouse movements (via the usual X11 automation tooling) and captures screenshots. The loop then runs exactly as the refresher described: CLD requests "click at (x, y)" or "type this text" or "screenshot"; your server executes it inside the container; the resulting screenshot returns as the tool result; CLD looks at the new state and decides the next action.
+## The Technical Implementation
 
-Two consequences follow. First, latency and cost scale with steps: every action is a model round-trip with an image attached, so computer use suits tasks measured in dozens of steps, not thousands. Second, your infrastructure is the enforcement point — you decide which environment CLD can touch, what network it can reach, and which actions are permitted.
+To make computer use work, you need a computing environment that can programmatically execute the actions CLD requests. The reference implementation uses a Docker container running Firefox, along with code that can simulate keypresses and mouse movements — the usual X11 automation tooling — and capture screenshots.
 
-## Getting started safely
+When CLD decides to interact with the computer, it sends a tool use request just like any other tool. Your server receives this request and executes the corresponding action in the containerized environment — whether that's clicking a button, typing text, or taking a screenshot. The resulting screenshot returns as the tool result, CLD looks at the new state, and decides what to do next.
 
-You do not need to build this yourself; Anthropic's quickstarts repository contains a reference implementation with a full setup guide. Prerequisites:
+The important thing to understand is that CLD isn't directly controlling a computer. It's making tool requests, and your infrastructure translates those requests into actual computer interactions.
 
-1. A Docker runtime on your machine.
-2. An AWS access key for calling CLD on Bedrock.
-3. The reference implementation itself.
+## Getting Started
 
-Two safety details in the setup deserve emphasis, because they are easy to skim past:
+You don't need to build this infrastructure from scratch. Anthropic provides a reference implementation that handles all the complex parts for you.
 
-- **Use a Bedrock-only key.** CLD operating the desktop can read anything visible in the environment, including credentials passed into the container. Scope the key so that calling CLD on Bedrock is all it can do; a leaked or misused key then has minimal blast radius. Follow the guide's access-key command to create such a key.
-- **Bind ports to localhost.** The container exposes several ports (for the chat UI, the desktop view, and related services). Prefix each port mapping with `127.0.0.1:` — for example `-p 127.0.0.1:5900:5900` — so the environment is reachable only from your machine, not from your network. If your key has no session token, also remove the `AWS_SESSION_TOKEN` lines from the command so stale or empty values are not passed through.
+To set up computer use, you need:
 
-With that done, a single Docker command starts the environment: a chat panel on one side where you instruct CLD, and the browser desktop on the other where it acts — the same interface used in the previous lesson's QA demonstration, including its warning never to grant access to sensitive accounts or data.
+1. A Docker runtime installed on your system
+2. An AWS access key that can only call CLD on Bedrock
+3. The reference implementation from the Anthropic quickstarts repository
+
+Set it up with the guide's access key command and a Bedrock-only key, because CLD can read any key you pass in. A key scoped to Bedrock alone limits the damage if it's ever exposed inside the container.
+
+Before you run the command:
+
+- If your key has no session token, delete both `AWS_SESSION_TOKEN` lines.
+- Add `127.0.0.1:` to all four ports to keep them local, as in `-p 127.0.0.1:5900:5900`, so the desktop and chat interfaces aren't reachable from your network.
+
+Once you have these prerequisites, you can start the Docker container with a single command. This gives you access to the same interface shown in the demonstrations — a chat interface on the left where you can talk to CLD, and a browser environment on the right where CLD can interact with web pages and applications. The demo itself warns never to give access to sensitive accounts or data, which is worth taking literally.
+
+The setup process is straightforward, and the full setup guide is available in the Anthropic quickstarts repository on GitHub. This reference implementation provides everything you need to start experimenting with CLD's computer use capabilities.
 
 ## Key takeaways
 
-- Computer use is standard tool use; the "tool" simulates desktop input and returns screenshots.
-- You send a minimal versioned schema with display dimensions; it expands into the full action specification.
-- Your infrastructure executes CLD's requests inside an isolated container — you are the enforcement point.
-- Start from Anthropic's reference implementation; use a Bedrock-only AWS key and bind all ports to `127.0.0.1`.
-- Cost and latency scale per step, so computer use fits dozens-of-steps tasks, not thousands.
+- Computer use is ordinary tool use: CLD requests actions, your infrastructure executes them, screenshots return as tool results.
+- You send a minimal, versioned computer tool schema plus display size; it expands into the full action vocabulary CLD was trained to use.
+- Declared display dimensions must match the real desktop, since coordinates and screenshots share that frame.
+- The reference implementation runs a containerized desktop with Firefox; you don't build the glue yourself.
+- Use a Bedrock-only AWS key, drop session-token lines if you have no token, and bind all ports to `127.0.0.1:`.
 
 ---
 

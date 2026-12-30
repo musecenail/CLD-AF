@@ -11,51 +11,47 @@
 - The three things a server can offer — tools, prompts, and resources
 - Who writes MCP servers, and how MCP differs from calling an API directly and from plain tool use
 
-## The problem: every integration is a pile of tool definitions
+Model Context Protocol (MCP) gives CLD context and tools through a shared communication layer, so you don't have to write tedious integration code for every service you want to reach. Instead of building each tool function yourself, you let specialized servers do that work for you.
 
-Earlier in this course you built tool use by hand: for each capability you wanted CLD to have, you wrote a JSON schema describing the tool and a function that executes it, then wired the request–response loop yourself. That works well for a handful of tools that are specific to your application. It scales badly when the capability you want is "talk to a large existing service."
+When you first look at MCP diagrams, you'll see the same basic picture every time: an MCP client inside your server connects to MCP servers, and each of those servers holds tools, prompts, and resources. Every MCP server is an interface to some outside service — GitHub, AWS, a database, and so on. Your application talks to CLD (in this course, through Amazon Bedrock), the client inside it maintains the connection to each server — typically one client connection per server — and the servers translate between the protocol and the real APIs behind them.
 
-Consider a chat application that answers questions about a user's GitHub account — for example, asking which pull requests are open across all of their repositories. GitHub's surface is enormous: repositories, pull requests, issues, projects, reviews, releases, search, and more. Supporting even a useful subset means authoring a schema and an implementation for every operation: list repositories, fetch a pull request, search issues, read a file, and so on. Each one needs parameter definitions, error handling, authentication plumbing, pagination logic, and tests. None of that code is your product's differentiator; it is pure integration overhead, and it has to be maintained every time the underlying API changes.
+## The Problem MCP Solves
 
-Multiply that by every service you want to connect — a database, a ticketing system, a cloud provider, an internal API — and the integration code quickly dwarfs the application logic. This is the burden MCP exists to remove.
+Let's say you're building a chat interface where your users ask CLD questions about their GitHub data — something like "What open pull requests are there across all my repositories?" To answer that without MCP, you need a tool for every GitHub operation you want to support.
 
-## What MCP is
+GitHub's surface is enormous: repositories, pull requests, issues, projects, reviews, releases, search, and much more. Building a complete integration means authoring an incredible number of tool schemas and functions — list repositories, fetch a pull request, search issues, read a file — each with parameter definitions, error handling, authentication plumbing, pagination logic, and tests.
 
-The Model Context Protocol is a standardized communication layer between an Al application and external systems. Instead of your application defining every tool itself, dedicated programs called **MCP servers** define and execute the tools, and your application connects to them through an **MCP client**. The protocol specifies how the client discovers what a server offers and how it invokes those offerings, so any compliant client can talk to any compliant server.
+That's a lot of code for you to write, test, and maintain, and none of it is what makes your product special. Multiply it by every service you want to connect — a database, a ticketing system, a cloud provider, an internal API — and the integration code quickly dwarfs your application logic. That's exactly the burden MCP comes in to remove.
 
-The architectural picture has three layers:
+## How MCP Works
 
-1. **Your application** (the host) — the chat interface, agent, or backend service you are building. It talks to CLD, in this course through Amazon Bedrock, and decides which servers to connect to.
-2. **The MCP client** — the component inside your application that maintains the connection to a server, asks it what it provides, and forwards requests and results. Typically there is one client connection per server.
-3. **MCP servers** — separate programs, each wrapping one outside service such as GitHub, AWS, or a database. A server translates between the protocol and that service's real API.
+MCP shifts the burden of tool definitions and execution from your server to dedicated MCP servers. Instead of writing all those GitHub tools yourself, you connect to a GitHub MCP server that already has them implemented.
 
-A server can expose three kinds of capability, which the following lessons take one at a time:
+Here's how the pieces fit together. Your application asks the server to list what it offers and passes those definitions along to CLD. When CLD requests a tool call, your application forwards the request to the server and returns the result. The MCP server acts as a wrapper around the outside service: it already knows how to authenticate to GitHub, shape the API calls, and format the responses, so you get access to all that functionality without writing the integration code yourself.
 
-- **Tools** — functions CLD can decide to call, such as fetching open pull requests. Each tool arrives with its schema already written.
+A server can expose three kinds of capability, and you'll take them one at a time in the lessons ahead:
+
+- **Tools** — functions CLD can decide to call, such as fetching open pull requests, each arriving with its schema already written.
 - **Resources** — data your application can pull in as context, such as a file's contents or a database record, identified by URI.
 - **Prompts** — reusable, parameterized instruction templates the server publishes for common workflows.
 
-## How the work shifts
+This changes the economics of integration for you in a few ways. A server written once can connect to many different hosts — your Bedrock application, a desktop assistant, an IDE — without re-implementing anything. Your application can connect to several servers at once, composing capabilities without writing the glue for each. And when the underlying service changes its API, the server's maintainer updates the server while your application stays insulated.
 
-With hand-written tool use, your server holds both halves of every tool: the schema CLD sees and the function that runs. With MCP, both halves move into the MCP server. Your application asks the server to list its tools, passes those definitions along to CLD, and when CLD requests a tool call, your application forwards the request to the server and returns the result. The GitHub server, for instance, already knows how to authenticate to GitHub, shape the API calls, and format the responses; you inherit all of that by connecting.
+Notice what doesn't change: how you call CLD on Bedrock. Your application still sends messages and receives tool-use requests in the response. MCP sits on the other side of your application, standardizing how the tools behind those requests are supplied and executed — so the model interface and the integration interface can evolve independently.
 
-This changes the economics of integration in a few ways:
+## Common Questions
 
-- **Reuse across applications.** A server written once can be connected to many different hosts — your Bedrock application, a desktop assistant, an IDE — without re-implementing anything.
-- **Reuse across services.** Your application can connect to several servers at once, composing capabilities (GitHub plus a database plus an internal service) without writing the glue for each.
-- **Maintenance moves to the specialist.** When the underlying service changes its API, the server's maintainer updates the server; your application is insulated.
+Anyone can create an MCP server implementation. Often, service providers themselves publish official implementations for their own platforms — AWS might release an official MCP server with tools for its various services, for example — and the community publishes many more. You can also write a private server for an internal system, which is exactly what you'll do over the next several lessons.
 
-## Common questions
+### How is this different from calling APIs directly?
 
-**Who writes MCP servers?** Anyone can. In practice, service providers often publish official servers for their own platforms — a cloud provider shipping a server that exposes its services is the canonical example — and the community publishes many more. You can also write a private server for an internal system, which is exactly what the next several lessons do.
+When you call a service's API directly, you still have to write the tool schemas and function implementations yourself. The API gives you endpoints, not model-ready tools. MCP servers provide those schemas and functions already defined for you, in the shape the model needs, which saves you the development time.
 
-**How is this different from calling the API directly?** Direct API calls still require you to author the tool schemas and the functions CLD will invoke; the API gives you endpoints, not model-ready tools. An MCP server provides the schemas and implementations pre-built, in the shape the model needs.
+### Isn't MCP just the same as tool use?
 
-**Is MCP just tool use by another name?** No — they are complementary. Tool use describes the mechanism by which CLD requests that a function be run. MCP describes where those functions come from and how they are packaged and discovered. When CLD calls a tool that lives on an MCP server, it is still tool use from the model's perspective; the difference is that someone else wrote and maintains the tool. Hand-written tools remain the right choice for capabilities that are unique to your application and will never be shared; MCP is the right choice for wrapping established services.
+This is a common misconception. MCP servers and tool use are complementary but different concepts. Tool use is about CLD calling functions to accomplish tasks — the mechanism. MCP is about who provides those functions and how they're packaged and discovered: instead of you writing them, someone else has already implemented them in an MCP server.
 
-## Where this fits with Bedrock
-
-Nothing about MCP changes how you call CLD on Bedrock. Your application still sends messages to the model and receives tool-use requests in the response. MCP sits on the other side of your application, standardizing how the tools behind those requests are supplied and executed. That separation is the point: the model interface and the integration interface evolve independently.
+The key insight is that MCP servers provide tool schemas and functions already defined for you, while direct tool use requires you to author everything yourself. Both involve CLD using tools, but MCP dramatically reduces the development work required on your end. Hand-written tools are still the right choice for capabilities unique to your application; MCP is the right choice for wrapping established services.
 
 ## Key takeaways
 

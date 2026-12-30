@@ -11,13 +11,11 @@
 - The slash-command user experience in the CLI, including its keyboard details
 - The full author-to-user workflow for MCP prompts
 
-## The last piece of the client
+The final step in building our MCP client is implementing prompt functionality. This allows us to list all available prompts from the server and retrieve specific prompts with variables interpolated into them. Your wrapper already handles tools (discovery and execution) and resources (reading by URI); prompts complete the trio, and both operations follow the established thin-wrapper pattern over the SDK session.
 
-The client wrapper now handles tools (discovery and execution) and resources (reading by URI). Prompts complete the trio. The client needs two operations: enumerate the prompts a server offers, so the UI can present them as commands, and fetch a specific prompt with arguments filled in, so the resulting messages can be sent to CLD. Both follow the established thin-wrapper pattern over the SDK session.
+## Implementing List Prompts
 
-## Listing prompts
-
-Discovery mirrors `list_tools` exactly — call the session, unwrap the result:
+The `list_prompts` method is straightforward. We call the session's list prompts method and return the prompts:
 
 ```python
 async def list_prompts(self) -> list[types.Prompt]:
@@ -25,11 +23,11 @@ async def list_prompts(self) -> list[types.Prompt]:
     return result.prompts
 ```
 
-Each returned `Prompt` carries the name, description, and argument definitions the server declared. That metadata is what a client UI renders: the name becomes the slash command, the description becomes the help text beside it, and the arguments tell the UI what to ask the user for. In the document project there is one prompt, `format`, taking a `doc_id` — but the client code is generic and would list ten prompts just as happily.
+Discovery mirrors `list_tools` exactly — call the session, unwrap the result. Each returned `Prompt` carries the name, description, and argument definitions the server declared, and that metadata is what your client UI renders: the name becomes the slash command, the description becomes the help text beside it, and the arguments tell the UI what to ask the user for. In the document project there is one prompt, `format`, taking a `doc_id` — but your client code is generic and would list ten prompts just as happily.
 
-## Getting a prompt with arguments
+## Getting Individual Prompts
 
-Retrieval is where interpolation happens. The client passes the prompt name and a dictionary of argument values; the server runs the prompt function with those values as keyword arguments, and returns the finished message list:
+The `get_prompt` method is more interesting because it handles argument interpolation. When we request a specific prompt, we pass arguments that get injected into the prompt function. For example, if our server has a "format" prompt that expects a `doc_id` parameter, that value gets passed through and interpolated into the actual prompt text.
 
 ```python
 async def get_prompt(
@@ -39,40 +37,48 @@ async def get_prompt(
     return result.messages
 ```
 
-Note the division of labor. The client never sees the template and never does string substitution; it supplies values and receives ready-to-send messages. The server owns the wording, which is precisely the quality-control argument from the previous lesson — improve the template server-side and every client benefits on its next fetch, with no client update. The returned messages form a conversation fragment (here, a single user message with the document ID woven into the formatting instructions) that the application appends to its history and sends to CLD on Bedrock like any other turn.
+The method returns messages that form a conversation ready to be fed directly into CLD — here, a single user message with the document ID woven into the formatting instructions, which your application appends to its history and sends to CLD on Bedrock like any other turn.
 
-Argument values travel as strings, matching how a UI collects them. If a prompt needs structured input, the template function is responsible for parsing and validating what it receives — one more reason to keep prompt parameters few and simple.
+Note the division of labor. Your client never sees the template and never does string substitution; you supply values and receive ready-to-send messages. The server owns the wording, which is precisely the quality-control argument from the previous lesson — improve the template server-side and every client benefits on its next fetch, with no client update. Argument values travel as strings, matching how a UI collects them, so if a prompt needs structured input, the template function is responsible for parsing and validating what it receives — one more reason to keep prompt parameters few and simple.
 
-## The slash-command experience
+## Testing Prompts in Action
 
-Run the CLI and type `/`. The available prompts appear as commands, with descriptions — `/format` and its one-line summary. The interaction details matter:
+When you run the client and type a forward slash, you'll see available prompts as commands, with their descriptions — `/format` and its one-line summary. The interaction details matter:
 
-1. Highlight the `format` command.
-2. Press **space**, not Enter. Space confirms the command and moves to argument entry; the CLI then lists the documents (sourced from the resources work earlier) for you to pick from.
-3. Highlight a document and press **Enter** to execute.
+1. Highlight a prompt like "format".
+2. Press the space bar, not Enter, to list the documents. Space confirms the command and moves to argument entry; the CLI then lists the documents (sourced from the resources work earlier) for you to pick from.
+3. Highlight a document, then press Enter to execute.
 
-Behind that keystroke sequence, the application calls `get_prompt("format", {"doc_id": <chosen>})`, receives the interpolated instructions, and sends them to CLD as a user message. CLD now holds both the detailed formatting instructions and the document ID; it uses the read tool to fetch the contents, the edit tool to save the reformatted version, and replies with the result — the full workflow the template encoded, triggered by two keystrokes. Pressing Enter at step 2 instead of space is the classic fumble: it submits prematurely rather than advancing to the argument picker.
+The system then:
 
-## The prompt workflow, end to end
+- Takes the prompt with the document ID interpolated
+- Feeds it directly to CLD as a user message
+- CLD receives both the instructions and the document ID
+- CLD uses available tools to fetch the document content, and the edit tool to save the reformatted version
+- CLD responds with the reformatted result
 
-Stepping back, the lifecycle of an MCP prompt is:
+That's the full workflow the template encoded, triggered by two keystrokes. Pressing Enter at step 2 instead of space is the classic fumble: it submits prematurely rather than advancing to the argument picker.
 
-1. **Author and evaluate** a prompt that fits the server's purpose — write it, test it against real cases, refine it.
-2. **Define it in the server** with `@mcp.prompt`, declaring its parameters.
-3. **Clients discover it** through `list_prompts` and surface it in their UI, typically as a slash command.
-4. **Users invoke it with arguments**, which the client passes through `get_prompt`.
-5. **The server interpolates** the arguments into the template and returns messages; the client forwards them to the model.
+## How Prompts Work
 
-Because the template lives with the server, the same battle-tested prompt is shared across every client and use case that connects — a CLI today, an IDE extension or web app tomorrow — without copy-pasting instruction text into each codebase, where it would inevitably drift.
+Prompts define a set of user and assistant messages that can be used by the client. These prompts should be high quality, well-tested, and relevant to the overall purpose of your MCP server.
 
-Two implementation details are worth carrying into your own clients. First, prompt discovery can be cached for the session: the list of commands rarely changes while the application runs, so fetching it once at startup and rendering the slash menu from memory keeps the UI instant. Second, validate arguments before calling `get_prompt` where you can — if a prompt requires a document ID and the user has not selected one, the UI should prompt for it rather than sending an empty value to the server and surfacing a protocol error. The server remains the authority on its template, but the client owns the experience of collecting its inputs, and a clean argument flow is most of what makes slash commands feel effortless.
+The workflow is:
+
+1. Write and evaluate a prompt relevant to your MCP server's purpose — write it, test it against real cases, refine it
+2. Define the prompt inside your MCP server using the `@mcp.prompt` decorator, declaring its parameters
+3. Your client can request that prompt at any time, discovering it through `list_prompts` and surfacing it in the UI, typically as a slash command
+4. When requesting the prompt, provide arguments that get passed as keyword arguments to the prompt function
+5. The function uses those arguments to customize the prompt content, and the client forwards the resulting messages to the model
+
+This system creates reusable, parameterized prompts that can be shared across different clients and use cases, making your MCP server more versatile and powerful. Because the template lives with the server, the same battle-tested prompt is shared across every client and use case.
 
 ## Key takeaways
 
-- `list_prompts` discovers server prompts for the UI; `get_prompt(name, args)` fetches one with arguments interpolated server-side.
-- The client supplies values and receives finished messages — it never sees or edits the template.
-- In the CLI, `/` lists commands; space advances to argument selection, Enter executes.
-- Prompts complete the client's coverage of all three MCP primitives: tools, resources, and prompts.
+- `list_prompts` discovers a server's prompts and their argument definitions for your UI; `get_prompt(name, args)` returns interpolated, ready-to-send messages.
+- The client supplies argument values; the server owns the template wording and does the interpolation.
+- In the CLI, `/` lists prompts; press space (not Enter) to move to argument selection, then Enter to run.
+- The lifecycle runs author → define in server → discover → invoke with arguments → interpolate → send to CLD.
 
 ---
 

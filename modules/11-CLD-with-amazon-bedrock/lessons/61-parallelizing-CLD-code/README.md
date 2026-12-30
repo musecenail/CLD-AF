@@ -12,60 +12,79 @@
 - Automating worktree creation and merging with custom slash commands
 - The parallel workflow in practice and how it scales
 
-## A team of virtual engineers
+Running multiple instances of CLD Code in parallel is one of the biggest productivity gains you can achieve. Since CLD is lightweight, you can easily spin up several copies, assign each a different task, and have them work simultaneously. This effectively gives you a team of virtual software engineers working on your project. A single session works sequentially — one task at a time, while you wait — but nothing stops you from running several at once: one adding logging, one adding support for a new file format, one investigating a failing test.
 
-A single CLD Code session works sequentially: one task at a time, while you wait. But CLD Code instances are lightweight, so nothing stops you from running several at once, each assigned a different task — one adding logging, one adding support for a new file format, one investigating a failing test. Done well, this is among the largest productivity gains available in agentic coding: development capacity multiplied by the number of instances you can supervise.
+## The Challenge: File Conflicts
 
-The catch is obvious the moment you picture it. Instances sharing one working directory will edit the same files concurrently, each unaware of the others. The results are conflicting writes, half-merged code, and changes that silently overwrite each other. Parallelism needs isolation first.
+The main problem with parallel instances is that they might try to modify the same files at the same time. This can lead to conflicting or invalid code since each instance isn't aware of what the others are doing — conflicting writes, half-merged code, and changes that silently overwrite each other.
 
-## Git worktrees: isolation with a merge path
+The solution is to give each CLD instance its own separate workspace. Each instance works with its own copy of your project, makes changes in isolation, and then merges those changes back into your main project. Parallelism needs isolation first.
 
-The solution is to give each instance its own copy of the project, and Git already has the mechanism: **worktrees**. A worktree is an additional working directory attached to the same repository, checked out on its own branch. One folder holds `feature_a`, another holds `feature_b`, each a complete copy of the codebase; the repository history is shared, but the files on disk are independent.
+## Git Worktrees
 
-Run one CLD Code instance per worktree and the conflict problem disappears: each agent edits its own tree, commits to its own branch, and never sees the others' in-progress state. When a feature is done, merging is ordinary Git — merge the branch back into main, resolve any conflicts the way you would with a human teammate's branch. If your project is already in Git, worktrees are available immediately with no extra tooling.
+Git worktrees are perfect for this workflow. If your project is already managed by Git, you can use worktrees immediately. They're like an extension of Git's branching functionality that lets you create complete copies of your project in separate directories on your machine — an additional working directory attached to the same repository, checked out on its own branch. The repository history is shared, but the files on disk are independent.
 
-Two practical details make worktrees pleasant rather than fiddly. First, dependencies that Git does not track — a Python `.venv`, `node_modules` — do not come along automatically; symlink them from the main checkout so each worktree runs without a fresh install. Second, keep worktrees in a predictable location, such as a `.trees/` folder inside or beside the project, so creating, finding, and cleaning them up is mechanical.
+Each worktree corresponds to a separate branch. You can have one folder for feature A and another for feature B, each containing a complete copy of your codebase. Then you run separate CLD Code instances in each worktree, working in total isolation: each agent edits its own tree, commits to its own branch, and never sees the others' in-progress state.
 
-## Automating setup with a prompt, then a command
+Once each CLD instance finishes its feature, you commit the work and merge it back into your main branch, just like merging any normal Git branch — resolving any conflicts the way you would with a human teammate's branch.
 
-Worktree bookkeeping is exactly the kind of chore to delegate. A single prompt can instruct CLD Code to create a worktree in a named folder, stop if it already exists, symlink the untracked dependencies, and open a new editor window there. But pasting a long prompt for every feature is its own friction, so the lesson turns it into a **custom slash command**: drop a markdown file into `.CLD/commands/` and it becomes an invocable command whose body is the prompt template. The template can reference `$ARGUMENTS`, replaced by whatever you type after the command name:
+Two practical details make worktrees pleasant rather than fiddly. First, dependencies that Git doesn't track — a Python `.venv`, `node_modules` — don't come along automatically; symlink them from the main checkout so each worktree runs without a fresh install. Second, keep worktrees in a predictable location, such as a `.trees/` folder inside or beside the project, so creating, finding, and cleaning them up is mechanical.
 
-```text
-/project:create_worktree feature_a
-/project:create_worktree develop
-```
+## Automating Worktree Creation
 
-A `create_worktree.md` command file might contain instructions along these lines (written here in original wording):
+This might sound complicated to manage, but you can delegate the entire workflow to CLD Code itself. You can write a prompt that asks CLD to:
 
-```markdown
-Create a git worktree for the branch named $ARGUMENTS inside the .trees
-folder. If that worktree already exists, stop and tell me. Symlink the
-.venv directory from the main checkout into the new worktree so Python
-dependencies resolve. Then open the worktree in a new VS Code window
-using the `code` command.
-```
+1. Create a new git worktree in a specific folder — and stop if it already exists
+2. Symlink dependencies that aren't tracked by Git, such as `.venv`
+3. Launch a new VS Code instance in that directory
 
-The pattern generalizes: any multi-step ritual you perform repeatedly — scaffolding, releasing, reviewing — can become a parameterized command stored with the project and shared with the team.
+Worktree bookkeeping is exactly the kind of chore to delegate. But pasting a long prompt for every feature is its own friction, which is where custom commands come in.
 
-## Parallel development in action
+## Custom Commands
 
-With setup automated, the workflow is: create a worktree per task, launch an instance in each, and brief them independently. The lesson's example runs four at once — updating document tests, adding logging, adding a note-taking tool, adding a math tool — each in its own editor window and branch. Your job shifts from writing code to decomposition and review: choosing tasks that are genuinely independent, writing briefs with enough context, and checking results as they land. Tasks that touch the same files are poor candidates; tasks in separate modules are ideal.
+Rather than copying and pasting long prompts every time, you can create custom slash commands in CLD Code. Add a `.md` file to `.CLD/commands` to create a custom command whose body is the prompt template.
 
-## Automating the merge
+The custom command can reference `$ARGUMENTS`, which gets replaced with whatever arguments you pass to your command. For example:
 
-Merging gets the same treatment — a second custom command, `merge_worktree`, parameterized by branch name. Its instructions tell CLD to enter the worktree directory, examine the latest commit to understand what changed, return to the root, merge the branch, and handle conflicts. Conflict resolution is where the agent earns its keep: because it can read both sides and understand the intent of each change, it can resolve most conflicts sensibly rather than mechanically. You still review the merged result — automation proposes, you dispose — but the tedious parts (finding conflicted files, reconstructing what each side meant) are handled.
+- `/project:create_worktree feature_a` creates a worktree named "feature_a"
+- `/project:create_worktree develop` creates a worktree named "develop"
 
-## How far it scales
+## Parallel Development in Action
 
-The approach scales to as many instances as you can meaningfully supervise. The bottleneck moves from typing speed to task decomposition and review bandwidth, which is a much better bottleneck to have. Start with two or three parallel tasks in well-separated areas, build the create/merge command pair, and expand as your review process proves it can keep up.
+Here's how the complete workflow looks in practice. You can create multiple worktrees for different features, each in its own editor window over the same project files.
+
+Each CLD instance works on its assigned task:
+
+- Update document tests
+- Add logging
+- Add note-taking tools
+- Add a subtract tool
+
+## Merging Changes
+
+When the features are complete, you can automate the merge process too. Create another custom command that tells CLD to:
+
+1. Change into the worktree directory
+2. Examine the latest commit
+3. Change back to the root directory
+4. Merge the worktree branch
+5. Handle any merge conflicts automatically
+
+CLD can even resolve merge conflicts automatically based on its understanding of the changes made in each branch.
+
+## Results
+
+This approach scales to as many parallel instances as you can manage. Instead of working on features sequentially, you can have multiple CLD instances developing different parts of your project simultaneously. It's like having your own team of developers, each working in their own isolated environment before bringing their work together.
+
+The productivity gains are substantial — you're essentially multiplying your development capacity by the number of parallel instances you run. The limit is your supervision: reviewing, merging, and keeping the tasks independent enough that the branches merge cleanly.
 
 ## Key takeaways
 
-- Parallel CLD Code instances multiply capacity, but shared files cause conflicts; isolation is mandatory.
-- Git worktrees give each instance its own directory and branch, with ordinary merging at the end.
-- Symlink untracked dependencies (`.venv`, `node_modules`) into each worktree.
-- Custom slash commands in `.CLD/commands/` with `$ARGUMENTS` automate worktree creation and merging.
-- Your role becomes decomposition and review; pick independent tasks and verify merged results.
+- Parallel CLD Code instances multiply your development capacity, but only with isolation.
+- Git worktrees give each instance its own directory and branch over one shared repository; merge back like any branch.
+- Symlink untracked dependencies (`.venv`, `node_modules`) into each worktree and keep worktrees in a predictable folder.
+- Turn the setup and merge prompts into custom slash commands in `.CLD/commands`, parameterized with `$ARGUMENTS`.
+- Scale to as many instances as you can supervise; review and merging are the bottleneck.
 
 ---
 

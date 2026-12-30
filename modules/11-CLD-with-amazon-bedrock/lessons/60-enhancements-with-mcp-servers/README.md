@@ -12,59 +12,68 @@
 - Popular development MCP servers and a supply-chain caution about installing them
 - Composing several servers into a workflow matched to your stack
 
-## CLD Code is an MCP host
+CLD Code has an MCP client built right into it, which means you can connect MCP servers to dramatically expand its functionality. This opens up some really powerful possibilities for customizing your development workflow. Everything from the MCP section now pays off in a new setting: any MCP server — yours or a third party's — can be connected, contributing tools, prompts, and resources alongside CLD Code's native capabilities. The client you hand-wrote for the document chatbot and the client inside CLD Code play the same role; the difference is that CLD Code's is production-grade and already wired into its agent loop, permission system, and UI.
 
-Everything from the MCP section now pays off in a new setting. CLD Code ships with an MCP client built in, which means any MCP server — yours or a third party's — can be connected to it, contributing tools, prompts, and resources alongside CLD Code's native capabilities. The client you hand-wrote for the document chatbot and the client inside CLD Code play the same role; the difference is that CLD Code's is production-grade and already wired into its agent loop, permission system, and UI.
+## How MCP Integration Works
 
-This turns CLD Code from a fixed tool into a platform. Its built-in abilities cover files, shell, and code search. Everything beyond that — your issue tracker, your error monitoring, your design files, your internal services — arrives through MCP servers you choose to connect.
+The Model Context Protocol allows CLD Code to connect to external services through MCP servers. Each server can provide tools, prompts, and resources that extend what CLD can do. This turns CLD Code from a fixed tool into a platform: its built-in abilities cover files, shell, and code search, and everything beyond that — your issue tracker, your error monitoring, your design files, your internal services — arrives through MCP servers you choose to connect.
 
-## Adding a server
+In this example, we'll connect CLD Code to a custom MCP server that provides a document conversion tool. This will let CLD read and convert PDF and Word documents to markdown format.
 
-Registration is a single command. Stop any running CLD Code session first, then:
+## Adding an MCP Server to CLD Code
+
+Setting up an MCP server is straightforward. First, stop any running CLD Code session, then use the MCP add command:
 
 ```bash
 CLD mcp add documents -- uv run main.py
 ```
 
-The command takes two parts:
+This command takes two arguments:
 
-- **A name** for the server — arbitrary, yours to choose (`documents` here). It namespaces the server's tools in the UI and in permission prompts.
-- **The command that starts the server** — here `uv run main.py`, launching a local Python MCP server over stdio.
+- The server name (can be anything you want — "documents" in this case). It namespaces the server's tools in the UI and in permission prompts.
+- The command to start your MCP server — here `uv run main.py`, launching a local Python MCP server over stdio.
 
-The `--` separator is load-bearing. Everything after it is the server's command line; without it, flags meant for your server get parsed as CLD Code's own options. The classic failure is a Node-based server launched with `npx -y …`: omit the `--` and CLD Code tries to interpret `-y` itself and errors. When an add command fails mysteriously, check the separator first.
+The `--` marks where your server's command starts. Without it, a command like `npx -y` fails because CLD Code reads `-y` as its own option. The separator is load-bearing: everything after it is the server's command line, and flags meant for your server otherwise get parsed as CLD Code's own. When an add command fails mysteriously, check the separator first.
 
-After adding, restart CLD Code. It connects to the server at startup, discovers its tools, and makes them available to the model for the session.
+After adding the server, restart CLD Code and it will automatically connect to your MCP server, discover its tools at startup, and make them available to the model for the session.
 
-## Worked example: document conversion
+## Testing the Integration
 
-The lesson connects a custom server exposing a `document_path_to_markdown` tool that reads PDF and Word documents and returns markdown. With the server registered, you simply ask CLD Code to convert a document — say, a `.docx` file in the project — and it recognizes the task matches the MCP tool, calls it with the file path, and presents the converted markdown, tables and all. No file-format code was added to CLD Code; the capability arrived entirely through the protocol. This is the document project from the MCP section, promoted from a teaching exercise into a real extension of a real tool — and a template for wrapping any internal utility your team already has.
+Once connected, CLD can use the tools provided by your MCP server. In our example, we can ask CLD to convert document files to markdown format — say, a `.docx` file in the project — and it will automatically use the document conversion tool we created, recognizing that the task matches the MCP tool, calling it with the file path, and presenting the converted markdown, tables and all.
 
-## Servers worth knowing
+The tool successfully converts the document content, showing how MCP servers can add entirely new capabilities to CLD Code. No file-format code was added to CLD Code; the capability arrived entirely through the protocol. This is the document project from the MCP section, promoted from a teaching exercise into a real extension of a real tool — and a template for wrapping any internal utility your team already has.
 
-The ecosystem already covers much of a typical development stack:
+## Popular MCP Servers for Development
 
-- **sentry-mcp** — pull production errors from Sentry so CLD can diagnose and fix logged bugs with the actual stack traces in context.
-- **playwright-mcp** — browser automation, letting CLD drive a real browser to test and troubleshoot web applications.
-- **figma-context-mcp** — exposes Figma designs so implementation can follow the design file rather than a screenshot.
-- **mcp-atlassian** — access to Confluence pages and Jira tickets, so requirements and documentation enter the conversation directly.
-- **firecrawl-mcp-server** — web scraping for gathering external content.
-- **slack-mcp** — post messages and reply in threads, closing the loop with the team from inside the coding session.
+There are many existing MCP servers that can enhance your development workflow. The ecosystem already covers much of a typical development stack:
 
-One caution deserves emphasis: these are project names, and a package published under the same name may belong to someone else entirely. An MCP server runs with your credentials and your machine's access, so install each one only using the command from its maker's own page, and treat an unfamiliar server with the same suspicion as any other code you execute.
+- **sentry-mcp** — automatically discover and fix bugs logged in Sentry, diagnosing with the actual stack traces
+- **playwright-mcp** — gives CLD browser automation capabilities for testing and troubleshooting
+- **figma-context-mcp** — exposes Figma designs to CLD
+- **mcp-atlassian** — allows CLD to access Confluence and Jira
+- **firecrawl-mcp-server** — adds web scraping capabilities to CLD
+- **slack-mcp** — allows CLD to post messages or reply to specific threads
 
-## Composing a workflow
+These are project names. A package with the same name may be someone else's, so install each one only with the command on its maker's own page — an MCP server runs with your credentials and your filesystem access, so treat installing one with the same care as installing any other developer tool.
 
-The real power is combination. A plausible setup for a product team: a Sentry server fetches the production error, a Jira server supplies the ticket's requirements, CLD Code implements the fix with both in context, and a Slack server posts the summary to the team channel when the work is done — plus custom servers for whatever internal tools your process depends on. Each server is small and single-purpose; the workflow emerges from composition inside one agent session.
+## Building Your Custom Workflow
 
-The practical exercise is inventory: list the external services you touch during a normal week of development, and check which already have MCP servers. Odds are most do, and each connection removes a class of copy-pasting between browser tabs and your terminal.
+The real power comes from combining multiple MCP servers that match your specific development needs. For example, you might set up:
+
+- A Sentry server to fetch production error details
+- A Jira server to read ticket requirements
+- A Slack server to notify your team when work is complete
+- Custom servers for your specific tools and processes
+
+This flexibility makes CLD Code incredibly adaptable to different development environments and workflows. Take some time to think about which external services and tools you use regularly — there's likely an MCP server that can integrate them with CLD Code.
 
 ## Key takeaways
 
-- CLD Code contains an MCP client; connecting servers extends it with tools, prompts, and resources.
-- Register a server with `CLD mcp add <name> -- <start command>`; the `--` prevents flag collisions, and a restart connects it.
-- A custom server (document conversion) demonstrates wrapping internal utilities as model-callable tools.
-- Popular servers cover Sentry, Playwright, Figma, Atlassian, Firecrawl, and Slack — install only from the maker's own instructions.
-- Composing several servers around your stack is where the workflow leverage comes from.
+- CLD Code ships with an MCP client; connecting servers extends it with new tools, prompts, and resources.
+- Register a server with `CLD mcp add <name> -- <start command>`; the `--` separator keeps server flags from being parsed as CLD Code's own.
+- Restart CLD Code after adding; it connects and discovers tools at startup.
+- Popular servers cover Sentry, Playwright, Figma, Atlassian, Firecrawl, and Slack — install only via each maker's own instructions.
+- Compose several servers around your stack to build a custom workflow.
 
 ---
 
