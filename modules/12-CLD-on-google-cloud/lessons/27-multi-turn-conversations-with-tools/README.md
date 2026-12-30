@@ -13,24 +13,34 @@ By the end of this lesson you should be able to:
 - Refactor message helpers to accept strings, block lists, and full message objects.
 - Update the chat helper to accept tools and return the full message, and extract text from a message when needed.
 
-## One question, several tool calls
+When you build applications with multiple tools, you need to handle a new scenario: CLD may need to call several tools in sequence to answer a single user question.
 
-The single tool cycle from the previous lessons answers questions like "What time is it?" Real requests chain. Ask "What day is 103 days from today?" and no single tool suffices: CLD must first learn today's date, then add 103 days to it, then answer. Two tools, in sequence, where the second call's arguments depend on the first call's result.
+The single tool cycle from the previous lessons answers questions like "What time is it?" Real requests chain.
 
-Behind the scenes, that one user question becomes a small conversation of its own:
+Suppose a user asks what day is 103 days from today. No single tool suffices. CLD first needs the current date, then it needs to add 103 days to that date.
 
-1. User asks: "What day is 103 days from today?"
-2. CLD responds with a tool-use block requesting `get_current_datetime`.
-3. Your server runs it and returns the current date as a tool result.
-4. CLD, now knowing today, requests `add_duration_to_datetime` with that date and 103 days.
-5. Your server runs it and returns the computed date.
-6. CLD has everything it needs and gives the final answer.
+That creates a multi-turn pattern your application must handle automatically.
 
-Your application must drive this automatically. The user asked once; the back-and-forth between CLD and your tools is machinery they should never have to supervise. That machinery is a loop.
+## The Multi-Turn Tool Pattern
 
-## The conversation loop, in outline
+Here is what happens behind the scenes when CLD needs multiple tools:
 
-The pattern is simple to state: keep calling CLD, executing any tools it requests, until a response arrives with no tool request. That response is the final answer.
+1. The user asks: "What day is 103 days from today?"
+2. CLD responds with a tool use block requesting `get_current_datetime`.
+3. Your server calls the function and returns the result.
+4. CLD realizes it needs more information and requests `add_duration_to_datetime`, with today's date and 103 days.
+5. Your server calls that function and returns the result.
+6. CLD now has enough information to provide the final answer.
+
+Notice the dependency. The second call's arguments depend on the first call's result, so you cannot run them together. You run them in sequence, one round at a time.
+
+The user asked once. The back-and-forth between CLD and your tools is machinery they should never have to supervise, and that machinery is a loop.
+
+## Building a Conversation Loop
+
+To handle this pattern, you need a conversation loop that continues until CLD stops requesting tools. That final response, the one with no tool request, is the answer.
+
+Here is the pattern in outline:
 
 ```python
 def run_conversation(messages):
@@ -47,13 +57,23 @@ def run_conversation(messages):
     return messages
 ```
 
-Each iteration appends CLD's complete reply to history, checks whether it asked for tools, and if so executes them and appends the results as a user message before looping. The loop is the heart of every tool-using application — and, scaled up, of agents generally. The next lesson fills in the details: how to detect a tool request reliably, how `run_tools` processes blocks, and how errors are handled.
+Read each iteration. You call CLD, you append its complete reply to history, and you check whether it asked for tools.
 
-Before that, the supporting helpers need to grow up. The loop passes around full messages and block lists, and the helpers written for plain-text chat will break on them.
+If it did, you execute those tools and append the results as a user message before you loop. If it did not, you break, and the reply you just recorded is the final answer.
 
-## Refactoring the message helpers
+That loop is the heart of every tool-using application and, scaled up, of agents generally. In the next lesson you fill in the details: how you detect a tool request reliably, how `run_tools` processes blocks, and how you handle errors.
 
-The original `add_user_message` and `add_assistant_message` assumed content was always a string. Tool-enabled conversations violate that assumption constantly: assistant turns are block lists, user turns carry tool results. The refactor makes both helpers accept three shapes — a string, a list of blocks, or a complete `Message` object from the SDK:
+Before that, your supporting helpers need to grow up. The loop passes around full messages and block lists, and helpers written for plain-text chat will break on them.
+
+## Refactoring Helper Functions
+
+Before you implement the conversation loop, you update your helper functions to handle multiple message blocks properly.
+
+### Updating Message Handlers
+
+Your `add_user_message` and `add_assistant_message` functions currently assume they are always working with plain text. Tool-enabled conversations violate that assumption constantly: assistant turns are block lists, and user turns carry tool results.
+
+Update both helpers to handle full message objects as well:
 
 ```python
 from anthropic.types import Message
@@ -69,11 +89,17 @@ def add_assistant_message(messages, message):
     messages.append({"role": "assistant", "content": content})
 ```
 
-The `isinstance` check unwraps a `Message` to its content blocks; anything else — string or block list — passes through as-is. The important property is preservation: when CLD's response goes into history, every block goes in, exactly as received. Helpers that silently strip tool-use blocks are a classic source of "tool result does not match any tool use" errors, because the result you append later references a call that history no longer contains.
+The `isinstance` check unwraps a `Message` to its content blocks. Anything else, a string or a list of blocks, passes through as-is.
 
-## Updating the chat function
+So you can now pass in a string, a list of blocks, or a complete message object, whichever you have at the call site.
 
-The `chat` helper changes in two ways: it accepts a `tools` list, and it returns the full message instead of extracted text.
+The important property is preservation. When CLD's response goes into history, every block goes in, exactly as you received it.
+
+Helpers that silently strip tool-use blocks are a classic source of "tool result does not match any tool use" errors, because the result you append later references a call your history no longer contains.
+
+### Updating the Chat Function
+
+Next, modify your `chat` function in two ways: it accepts a list of tools, and it returns the full message instead of just text.
 
 ```python
 def chat(messages, system=None, temperature=1.0, stop_sequences=None, tools=None):
@@ -92,13 +118,17 @@ def chat(messages, system=None, temperature=1.0, stop_sequences=None, tools=None
     return client.messages.create(**params)
 ```
 
-Returning the full message is essential. The loop needs more than text: it needs the content blocks to find tool requests, and the stop reason to know whether CLD is done. A helper that returns only text throws away exactly the information tool handling depends on. Build the params dictionary conditionally so optional arguments — tools, system prompt, stop sequences — are sent only when provided, keeping requests clean.
+Returning the full message is essential. Your loop needs more than text: it needs the content blocks to find tool requests, and the stop reason to know whether CLD is done.
 
-Note that the client here is the same `AnthropicVertex` client from earlier in the course. Multi-turn tool use changes conversation management, not transport: same endpoint, same authentication through Google Cloud, same billing.
+A helper that returns only text throws away exactly the information tool handling depends on.
 
-## Extracting text when you need it
+Build the `params` dictionary conditionally, as above, so you send optional arguments, tools, system prompt, stop sequences, only when you provide them. That keeps your requests clean.
 
-Since `chat` now returns messages, displaying a reply needs a small extractor that pulls the text blocks out and joins them:
+Note that your client here is the same `AnthropicVertex` client from earlier in the course. Multi-turn tool use changes conversation management, not transport: same endpoint, same authentication through Google Cloud, same billing.
+
+### Extracting Text from Messages
+
+Since `chat` now returns full messages instead of just text, add a helper to extract text when you need it:
 
 ```python
 def text_from_message(message):
@@ -107,18 +137,20 @@ def text_from_message(message):
     )
 ```
 
-This is for presentation — printing CLD's preamble while tools run, or showing the final answer. It is deliberately separate from history handling: what you *display* is text; what you *store* is the complete block list. Keeping those two concerns in different functions prevents the display path from corrupting the transcript.
+This function finds all the text blocks in a message and joins them together. You use it when you display the final response to users, or when you print CLD's preamble while tools run.
 
-## Why the refactor matters
+Keep it deliberately separate from history handling. What you display is text; what you store is the complete block list. Keeping those two concerns in different functions prevents your display path from corrupting the transcript.
 
-These changes look like plumbing, but each one removes a class of bug:
+## Why These Changes Matter
 
-- **Multiple blocks per message** are handled by design, not by exception.
-- **Flexible inputs** mean call sites pass whatever they have — string, blocks, message — without conversion ceremony.
-- **Full preservation** keeps tool requests and results matched in history.
-- **Tool support in `chat`** means every request in the loop carries the schemas, satisfying the rule from the previous lesson.
+These refactoring steps prepare your code for the reality of tool-enabled conversations. Each one removes a class of bug:
 
-With foundations in place, the next lesson implements the loop for real: detecting tool requests via `stop_reason`, executing blocks in `run_tools`, routing by tool name, and returning errors CLD can recover from.
+- **Multiple blocks per message** — CLD's responses can contain both text and tool use blocks, and you now handle that by design rather than by exception.
+- **Flexible message handling** — your functions work with various message formats, so call sites pass whatever they have without conversion ceremony.
+- **Full message preservation** — you maintain all the information CLD provides, not just the text portions, so tool requests and results stay matched in history.
+- **Tool list support** — your `chat` function can receive and use multiple tools, so every request in the loop carries the schemas, as the previous lesson required.
+
+With these foundations in place, you are ready to implement the full conversation loop. It handles multiple tool calls automatically, creating a seamless experience where CLD can use whatever tools it needs to answer user questions completely.
 
 ## Key takeaways
 

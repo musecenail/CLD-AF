@@ -13,50 +13,52 @@ By the end of this lesson you should be able to:
 - Force a specific tool call with `tool_choice`, and explain its three modes.
 - Extract structured data from the tool-use block's `input` — with no follow-up request.
 
-## Two roads to structured data
+When you need structured data out of CLD, you have two routes. You can lean on prompt craft — prefills and stop sequences — which is quick to set up. Or you can use tools, which costs you more setup and buys you far more reliable output.
 
-Earlier in the course, structured output meant prompt craft: prefill the assistant turn with the start of a JSON object, set a stop sequence, and parse what comes back. That works, and it is quick to set up. But it rests on the model continuing your format faithfully — usually true, occasionally not, and every failure is a parsing error in your code.
+## Tools for Structured Data
 
-The tool-based approach inverts the relationship. Instead of asking CLD to *write* structured data in prose, you define a tool whose input schema *is* the structure you want, and require CLD to call it. CLD fills in the arguments; the API returns them as a typed dictionary in the tool-use block. There is nothing to parse and no format to drift from, because the structure is enforced by the tool-calling machinery itself.
+Earlier you got structured output by prefilling the assistant turn with the start of a JSON object, setting a stop sequence, and parsing what came back. That works, but it rests on CLD continuing your format faithfully. Usually it does; occasionally it does not, and every miss lands in your code as a parsing error.
 
-The trade is setup complexity: a schema to write, a `tool_choice` to configure, a block to unpack. For data your code will consume programmatically — extraction pipelines, classification, form filling — that trade is usually worth it. Reliability is the product.
+The tool-based route flips the relationship. Instead of asking CLD to *write* structured data in prose, you define a tool whose input schema *is* the structure you want, then require CLD to call it. CLD fills in the arguments, and the API hands them back as a typed dictionary in the tool-use block. There is nothing to parse and no format to drift from, because the tool-calling machinery enforces the shape.
 
-## The technique, step by step
+Here is your process:
 
-1. **Write a schema describing the data.** The tool's input properties are your fields, typed as they should arrive: an integer balance, an array of insight strings, and so on.
-2. **Force the tool call** with `tool_choice`, so CLD cannot reply with prose instead.
-3. **Extract the data** from the tool-use block's `input` field.
-4. **Stop.** No tool result, no follow-up request, no loop. The "tool" was never meant to execute; it was a mold for the answer. Once you have the input dictionary, you are done.
+- Write a schema describing the data you want.
+- Force CLD to use a tool with the `tool_choice` parameter.
+- Pull the structured data out of the tool-use response.
+- Stop. You send no tool result and no follow-up request — once you have the data, you are done.
 
-That last step is what makes this a distinct pattern from the reminder project. There, tool calls were requests for your code to act. Here, the tool call *is* the deliverable. Same machinery, opposite intent.
+That last step sets this pattern apart from the reminder project. There, a tool call was CLD asking your code to act. Here, the call *is* the deliverable. Same machinery, opposite intent: the tool is a mold for the answer, never meant to execute.
 
-## Controlling tool use with tool_choice
+Picture extracting a financial balance and key insights from a statement. Your schema would declare the balance as an integer and the insights as an array of strings, and CLD would return exactly those types.
 
-Forcing the call is the critical move, and `tool_choice` is the control. It has three modes:
+## Controlling Tool Use
 
-- **`{"type": "auto"}`** — the default. CLD decides whether to use a tool at all. Right for assistants; wrong for extraction, where a prose reply is a failure.
-- **`{"type": "any"}`** — CLD must call some tool, but chooses which. Useful when several extraction shapes are possible and the model should pick the fitting one.
-- **`{"type": "tool", "name": "TOOL_NAME"}`** — CLD must call the named tool. This is the extraction setting: one schema, guaranteed invocation.
+Forcing the call is the critical move, and `tool_choice` is your control. You get three modes:
 
-Think of `tool_choice` as the dial between CLD's discretion and your determinism. The reminder assistant wants `auto`, because most messages need no tool. An extraction endpoint wants the named-tool mode, because every response must arrive in shape.
+- **`{"type": "auto"}`** — CLD decides whether to use a tool at all. This is the default, and it suits assistants. It is wrong for extraction, where a prose reply counts as failure.
+- **`{"type": "any"}`** — CLD must call some tool, but picks which. Reach for this when several extraction shapes are possible and CLD should choose the fitting one.
+- **`{"type": "tool", "name": "TOOL_NAME"}`** — CLD must call the tool you name. This is your extraction setting: one schema, guaranteed invocation.
 
-## Implementation
+Think of `tool_choice` as a dial between CLD's discretion and your determinism. Your reminder assistant wants `auto`, because most messages need no tool. Your extraction endpoint wants the named-tool mode, because every response has to arrive in shape.
 
-Suppose you want a title, author, and key insights extracted from an article. The schema names the fields:
+## Implementation Example
+
+Say you want a title, an author, and key insights pulled from an article. Start with the schema:
 
 ```python
 article_summary_schema = {
     "name": "article_summary",
-    "description": "Extracts structured data from an article.",
+    "description": "Pull the summary fields out of an article.",
     "input_schema": {
         "type": "object",
         "properties": {
-            "title": {"type": "string", "description": "The article's title"},
-            "author": {"type": "string", "description": "The article's author"},
+            "title": {"type": "string", "description": "Headline of the piece"},
+            "author": {"type": "string", "description": "Who wrote it"},
             "key_insights": {
                 "type": "array",
                 "items": {"type": "string"},
-                "description": "The article's main points, one per item",
+                "description": "Main points, one per item",
             },
         },
         "required": ["title", "author", "key_insights"],
@@ -64,9 +66,11 @@ article_summary_schema = {
 }
 ```
 
-Field descriptions still matter — they tell CLD what belongs in each slot, exactly as argument descriptions did for real tools. Marking fields `required` states that the extraction is incomplete without them.
+Your field descriptions still matter. They tell CLD what belongs in each slot, just as argument descriptions did for real tools. Marking a field `required` tells CLD the extraction is incomplete without it.
 
-Your `chat` helper needs to forward `tool_choice`. Add a parameter and pass it through when set:
+Design the schema the way you want to consume the data. Type numbers as `integer` or `number`, not strings you must convert later. Make lists arrays with typed items, and give closed categories an `enum` of allowed values. Describe any ambiguous field — "balance" could mean opening, closing, or available, and your description is where you settle it. And be honest about required versus optional: if a field may legitimately be missing from the source, leave it optional, so CLD omits it instead of inventing a value to satisfy you. Keep one schema per extraction task; a schema stretched across every document type extracts none of them well.
+
+Next, teach your `chat` helper to forward `tool_choice`. Add the parameter, and pass it through when it is set:
 
 ```python
 def chat(messages, system=None, temperature=1.0, stop_sequences=None,
@@ -104,22 +108,15 @@ structured_data = tool_block.input
 # {"title": ..., "author": ..., "key_insights": [...]}
 ```
 
-Select the block by type rather than index, as established in Lesson 25 — forced tool use usually puts the block first, but robust code does not rely on layout. `structured_data` is now a plain dictionary your application can store, validate further, or pass downstream. No JSON parsing, no fence-stripping, no repair heuristics.
+Select the block by type rather than by index, as you did in Lesson 25. A forced call usually puts the block first, but your code should not depend on layout. What you get back is a plain dictionary you can store, check, or pass downstream — no JSON parsing, no fence-stripping, no repair heuristics.
 
-## Designing extraction schemas
+Validate it anyway. Tool-based extraction is far more reliable than prompt-based formatting, but reliable is not infallible. Check required fields, ranges, and enums in your code, and treat failures as retryable.
 
-The schema design habits from tool writing carry over, with extraction-specific twists:
+## When to Use Each Approach
 
-- **Type fields as you want them consumed.** Numbers as `integer` or `number`, not strings you must convert; lists as arrays with typed items; categories as strings with an `enum` of allowed values when the set is closed.
-- **Describe ambiguous fields.** "Balance" could be opening, closing, or available; the description is where you disambiguate, and CLD will follow it.
-- **Decide required vs. optional honestly.** If a field may legitimately be absent from the source, leave it optional so CLD omits it rather than inventing a value to satisfy `required`.
-- **Keep one schema per extraction task.** A schema that tries to cover every document type extracts none of them well.
+Choose prompt-based output — prefills and stop sequences — when you need something quick: a prototype, a one-off script, a format too loose to schema. Choose tools when the data feeds code that must not break: extraction pipelines, classification, form filling, integrations, anything at volume.
 
-Validate the result anyway. Tool-based extraction is far more reliable than prompt-based formatting, but "more reliable" is not "infallible": check required fields, ranges, and enums in code, and treat failures as retryable.
-
-## Choosing between the approaches
-
-Prompt-based structured output — prefills and stop sequences — wins on setup speed and suits prototypes, one-off scripts, and formats too loose to schema. Tool-based extraction wins wherever the data feeds code that must not break: pipelines, integrations, anything at volume. Both techniques belong in your toolkit; the decision is about how much a malformed response costs you. When the answer is "a crashed job," force the tool.
+Both techniques earn a place in your toolkit. Your decision turns on one question: how much does a malformed response cost you? If the answer is "a crashed job," force the tool and pay the setup cost gladly.
 
 ## Key takeaways
 

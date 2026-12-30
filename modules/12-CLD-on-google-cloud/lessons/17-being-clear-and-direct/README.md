@@ -13,42 +13,67 @@ By the end of this lesson you should be able to:
 - Rewrite vague, question-shaped prompts into clear task statements.
 - Apply the technique to the meal-planning prompt and interpret the score change.
 
-## The first line does the heavy lifting
+Start with the opening line of your prompt. Nothing else you write carries as much weight, because that line tells CLD what kind of job this is before it reads anything else.
 
-Every prompt has a moment where the model decides what kind of task this is. That decision is driven overwhelmingly by the opening line. If the first line names a concrete deliverable, everything after it — inputs, constraints, data — gets interpreted in service of that deliverable. If the first line is vague or conversational, the model spends the rest of the prompt guessing at the assignment, and different test cases trigger different guesses.
+Get that line right and the rest of your prompt has a clear purpose. Get it wrong and CLD spends the whole request guessing at the assignment.
 
-This is why the first technique in the section is also the cheapest: rewrite the opening line. No extra context, no examples, no structure — just a better first sentence. In the meal-planning evaluation, that single change moved the score from about 2.3 to about 3.9 out of 10. Nothing else in the prompt changed.
+## Being Clear and Direct
 
-## Clarity: say the thing plainly
+You have two principles to apply to that first line: clarity and directness.
 
-A clear prompt uses simple language and states exactly what is wanted, leading with a straightforward statement of the task. The failure mode is the prompt that circles the request: hedging, narrating how you arrived at the question, describing the thing instead of naming it.
+Clarity is about the words you choose. Directness is about the form you put them in. Use both, and you leave CLD very little room to misread what you want.
 
-Compare the shapes:
+This is also the cheapest improvement in the section. You add no context, no examples, and no extra structure. You simply rewrite one sentence, and the results can change a lot.
 
-- Vague: a rambling request about "those things people put on their roofs that use the sun — solar panel things, I think they're called," which never actually says what output is wanted.
-- Clear: "Write three paragraphs about how solar panels work."
+## Clear Communication
 
-The clear version specifies the action (write), the deliverable (three paragraphs), and the topic (how solar panels work). There is nothing left to interpret. A useful test: could a competent colleague, reading only your first line, start working without asking a follow-up question? If they would have to ask "so what exactly do you want?", the line is not clear yet.
+When you write clearly, you do three things:
 
-Clarity also means naming things by their real names. If you mean a meal plan, say meal plan — not "food suggestions" or "what should this person eat." The model's output tends to mirror the specificity of the request: ask for suggestions and you get a loose list; ask for a plan and you get a structured day.
+- You use plain language that anyone could follow.
+- You say exactly what you want, without circling around it.
+- You lead with a straightforward statement of the task.
 
-## Directness: instructions, not questions
+Watch the difference. A vague prompt might wander toward "those things people put on their roofs that use the sun — solar panel things, I think they're called," and never actually name an output.
 
-Directness is about grammatical form. Two rules cover most of it:
+Write it clearly instead: "Write three paragraphs about how solar panels work."
 
-- **Use instructions, not questions.** A question invites a conversational answer; an instruction assigns a task with a deliverable.
-- **Start with an action verb.** Write, generate, create, identify, classify, extract, summarize — the verb announces the operation before anything else can blur it.
+That version names the action, the deliverable, and the topic. Write. Three paragraphs. How solar panels work. There is nothing left for CLD to interpret.
 
-Again compare shapes:
+Here is a test you can use. Hand your first line to a competent colleague. Could they start working without asking a follow-up question?
 
-- Indirect: "I was reading about renewable energy and geothermal sounds neat. What countries use it?" — the actual request is buried at the end, and its scope is undefined.
-- Direct: "Identify three countries that use geothermal energy. Include generation statistics for each." — verb first, quantity specified, required content named.
+If they would have to ask what exactly you want, your line is not clear yet. Rewrite it before you add anything else.
 
-Notice the direct version also smuggles in two small specifications (three countries; statistics for each). That is fine — directness and specificity are allies — but the core move is the instruction form. Questions are not forbidden in prompts; they are just weak openers for tasks where you want a produced artifact rather than a chat reply.
+Name things by their real names, too. If you want a meal plan, say meal plan. Do not say "food suggestions," and do not ask what someone should eat.
 
-## Applying it to the meal plan
+CLD tends to mirror the specificity of your request. Ask for suggestions and you will get a loose list. Ask for a plan and you will get a structured day.
 
-The baseline prompt opened with a question: "What should this person eat?" — followed by the athlete's details. The rewrite replaces that line with an instruction:
+## Direct Instructions
+
+Directness is about grammatical form. Two rules cover most of it.
+
+First, give instructions instead of asking questions. A question invites a conversational reply. An instruction assigns a task with a deliverable.
+
+Second, start with an action verb. Write, create, generate, identify, classify, extract, summarize — pick the verb that names the operation, and put it first.
+
+Compare the two shapes again. Indirect: "I was reading about renewable energy and geothermal sounds neat. What countries use it?"
+
+Your actual request is buried at the end there, and its scope is undefined. How many countries? With what detail?
+
+Now write it directly: "Identify three countries that use geothermal energy. Include generation statistics for each."
+
+Verb first. Quantity specified. Required content named. CLD knows exactly what to produce.
+
+Notice that the direct version also adds two small specifications: three countries, and statistics for each. That is fine. Directness and specificity work well together, and you will go further with specificity in the next lesson.
+
+Questions are not banned from your prompts. They are just weak openers when you want a produced artifact rather than a chat reply.
+
+## Putting It Into Practice
+
+Now try this on the meal-planning prompt you have been evaluating.
+
+Your starting version opens with a question: "What should this person eat?" Then you list the athlete's details underneath.
+
+Replace that opening line with an instruction, and keep everything else the same:
 
 ```text
 Generate a one-day meal plan for an athlete that meets their dietary restrictions.
@@ -59,46 +84,59 @@ Generate a one-day meal plan for an athlete that meets their dietary restriction
 - Dietary restrictions: {restrictions}
 ```
 
-Read what the new first line communicates before the model even reaches the inputs:
+Read what that new first line tells CLD before it even reaches your inputs:
 
-- **Action:** generate — produce an artifact, don't discuss.
-- **Deliverable:** a meal plan — a structured schedule of meals, not advice.
-- **Scope:** one day — bounded, not a week or a lifestyle essay.
+- **Action:** generate — produce an artifact, do not discuss.
+- **Deliverable:** a meal plan — a structured schedule of meals, not general advice.
+- **Scope:** one day — bounded, not a week and not a lifestyle essay.
 - **Subject:** an athlete — portions and calories should reflect training demands.
-- **Constraint:** dietary restrictions must be met — flagged up front, before the details arrive.
+- **Constraint:** dietary restrictions must be met, flagged up front before the details arrive.
 
-Every one of those signals was absent or implicit in the question version. The inputs did not change at all; only the framing did.
+Every one of those signals was missing or only implied in the question version. Your inputs did not change at all. Only the framing did.
 
-In code, this is a one-line change to the template, which is exactly why it is worth doing first — the cheapest edit in the whole section:
+In code, you are changing one line of your template:
 
 ```python
-def meal_plan_prompt(inputs: dict) -> str:
-    return f"""Generate a one-day meal plan for an athlete that meets their dietary restrictions.
-
-- Height: {inputs["height"]}
-- Weight: {inputs["weight"]}
-- Goal: {inputs["goal"]}
-- Dietary restrictions: {inputs["restrictions"]}
-"""
+def build_meal_prompt(athlete: dict) -> str:
+    opening = (
+        "Generate a one-day meal plan for an athlete "
+        "that meets their dietary restrictions."
+    )
+    details = "\n".join(
+        f"- {label}: {athlete[key]}"
+        for label, key in [
+            ("Height", "height"),
+            ("Weight", "weight"),
+            ("Goal", "goal"),
+            ("Dietary restrictions", "restrictions"),
+        ]
+    )
+    return f"{opening}\n\n{details}\n"
 ```
 
-## Why such a small change moves the score
+That is why you do this first. It is the cheapest edit in the whole section, and it fixes the frame every later technique builds on.
 
-The evaluation jump — roughly 2.32 to 3.92 — comes from consistency as much as quality. With a clear task statement, all fifty test cases now produce the same *kind* of output: a day plan. The grader's criteria (calories, macros, portions, timing) are still often unmet, which is why the score is 3.9 and not 8, but the outputs are at least aimed at the target. Subsequent techniques then fix the remaining omissions, and they can only do that once the output type is stable.
+## Results Matter
 
-There is a general principle here worth internalizing: prompt failures layer. A vague opener causes variance; variance hides the effect of every other improvement. Fix the framing first, and the evaluation starts telling you the truth about everything else.
+Look at what that single change did to your evaluation. The score moved from 2.32 to 3.92 out of 10, with nothing else in the prompt changed.
 
-## A quick self-check for your own prompts
+That jump comes from consistency as much as from quality. With a clear task statement, all fifty of your test cases now produce the same kind of output: a day plan.
 
-Before sending a prompt to production, read only its first line and ask:
+Your grader's criteria — calories, macros, portions, timing — are still often unmet. That is why you are at 3.9 and not at 8. But your outputs are at least aimed at the target now.
+
+Hold onto the general principle here. Prompt failures layer on top of each other. A vague opener creates variance, and that variance hides the effect of every other improvement you try.
+
+Fix the framing first. Then your evaluation starts telling you the truth about everything else, and the techniques that follow can fix the remaining omissions.
+
+Before you send a prompt to production, read only its first line and ask yourself five questions:
 
 1. Does it start with an action verb?
 2. Does it name the deliverable as a noun — plan, report, classification, extraction?
 3. Does it state the scope — how much, how long, how many?
-4. Does it flag the hard constraints, even if details come later?
-5. Would a colleague know what to produce without asking anything?
+4. Does it flag the hard constraints, even if the details come later?
+5. Would a colleague know what to produce without asking you anything?
 
-If any answer is no, rewrite the line before reaching for fancier techniques. Clarity and directness are not glamorous, but they are the foundation the rest of this section builds on — guidelines, structure, and examples all assume the model already knows what it is making.
+If you answer no to any of them, rewrite the line before you reach for fancier techniques. Guidelines, structure, and examples all assume CLD already knows what it is making.
 
 ## Key takeaways
 

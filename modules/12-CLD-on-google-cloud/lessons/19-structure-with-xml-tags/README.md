@@ -13,13 +13,23 @@ By the end of this lesson you should be able to:
 - Choose tag names that carry meaning about the content they contain.
 - Decide when XML structure is worth adding and when it is unnecessary.
 
-## The boundary problem
+When your prompt carries a lot of content, CLD can struggle to tell which pieces belong together and what each section is supposed to represent.
 
-Real prompts are rarely just an instruction. They are an instruction plus material: records to analyze, code to debug, documentation to consult, user input to transform. When you interpolate that material into a prompt as plain text, the seams disappear. The model sees one continuous stream and must infer which sentences are your instructions, which are data, and which are examples of something else entirely.
+Give your prompt structure with XML tags. It is a simple fix, and it matters most when you interpolate large amounts of data into a template.
 
-Sometimes the inference is easy. Often it is not. Imagine asking for a decision report on a 30% sales drop, with twenty pages of sales records pasted into the middle of the prompt and five analysis steps after them. Where do the records end and your instructions resume? If the records contain text that looks like instructions — a note in a CRM field, a comment in a spreadsheet export — will the model treat it as data or obey it? Without boundaries, you are relying on the model's guesswork at exactly the point where your prompt is largest and least predictable.
+## Why Structure Matters
 
-XML tags solve this by making the boundaries explicit. You wrap each distinct portion of the prompt in a named container:
+Your real prompts are rarely just an instruction. They are an instruction plus material: records to analyze, code to debug, documentation to consult, user input to transform.
+
+Interpolate that material as plain text and the seams disappear. CLD sees one continuous stream and has to infer which sentences are your instructions, which are data, and which are examples of something else entirely.
+
+Picture the sales example. You ask for a decision report on a 30% sales drop, you paste twenty pages of sales records into the middle of the prompt, and you put five analysis steps after them.
+
+Where do the records end and your instructions resume? If the records contain text that looks like an instruction — a note in a CRM field, a comment in a spreadsheet export — will CLD treat it as data, or obey it?
+
+Without boundaries, you rely on CLD's guesswork at exactly the point where your prompt is largest and least predictable.
+
+Fix that by wrapping each distinct portion of your prompt in a named container:
 
 ```text
 Write a one-page decision report on why sales dropped 30% last quarter.
@@ -32,24 +42,30 @@ Follow these steps:
 1. ...
 ```
 
-Now the structure is unambiguous: the instruction is outside the tags, the data is inside them, and the tag name itself tells the model what the enclosed material is.
+Now your structure is unambiguous. Your instruction sits outside the tags. Your data sits inside them.
 
-## Tag names are information
+And the tag name itself tells CLD what the enclosed material is. `<sales_records>` does not just delimit the block; it labels it.
 
-The tags are yours to invent. There is no fixed vocabulary to memorize; you name containers after what they hold — `<sales_records>`, `<my_code>`, `<docs>`, `<athlete_information>`, `<contract>`, `<support_ticket>`. A descriptive name does double duty: it delimits the content and labels it, so the model does not have to deduce the role of a block from its contents alone.
+You invent these tag names yourself. There is no fixed vocabulary for you to memorize. Name each container after what it holds: `<sales_records>`, `<my_code>`, `<docs>`, `<athlete_information>`, `<contract>`, `<support_ticket>`.
 
-A few naming habits keep prompts readable:
+A descriptive name does double duty. It marks where the content starts and ends, and it tells CLD the role that content plays, so CLD does not have to deduce that role from the contents alone.
 
-- Use lowercase words joined by underscores, consistently.
-- Name the role, not just the format: `<reference_docs>` beats `<text2>`.
-- Keep names stable across prompt versions, so diffs stay meaningful and any downstream parsing of tagged output keeps working.
-- Nest tags when content has real sub-structure — for example, `<examples>` containing several `<example>` blocks — but do not build deep hierarchies for their own sake.
+A few naming habits will keep your prompts readable:
 
-## Worked example: code versus documentation
+- Use lowercase words joined by underscores, and use them consistently.
+- Name the role, not just the format. `<reference_docs>` tells CLD more than `<text2>` ever will.
+- Keep names stable across prompt versions, so your diffs stay meaningful and any downstream parsing of tagged output keeps working.
+- Nest tags when your content has real sub-structure — `<examples>` holding several `<example>` blocks, for instance — but do not build deep hierarchies for their own sake.
 
-The lesson's sharpest example is a debugging prompt. The user pastes their buggy code and, right after it, documentation for the library they are using. Untagged, the two run together: the model must guess which lines are the code under repair and which are reference material describing how the API should be used. Guessing wrong produces a familiar failure — the model "fixes" the documentation, or treats the buggy code as the correct pattern.
+## A Practical Example
 
-Tagged, the same prompt is self-explaining:
+Here is a sharper case. You paste your buggy code into a debugging prompt, and right after it you paste documentation for the library you are using.
+
+Leave both untagged and they run together. CLD has to guess which lines are the code under repair and which lines are reference material describing how the API should be used.
+
+Guess wrong and you get a familiar failure. CLD "fixes" your documentation, or treats your buggy code as the correct pattern.
+
+Tag the two blocks and the same prompt explains itself:
 
 ```text
 My pipeline code below throws an error when loading a CSV.
@@ -58,10 +74,10 @@ Use the documentation to identify what I'm doing wrong.
 <my_code>
 from datavortex import Pipeline, DataSource
 
-def process_data(input_file, output_file):
+def load_rows(path):
+    source = DataSource.from_csv(path)
     pipeline = Pipeline()
-    source = DataSource.from_csv(input_file)
-    ...
+    return pipeline.run(source)
 </my_code>
 
 <docs>
@@ -70,52 +86,69 @@ csv_source = DataSource.from_csv("data.csv")
 </docs>
 ```
 
-The model now knows what to debug (`<my_code>`), what to trust as reference (`<docs>`), and what the task is (the instruction outside both). Nothing about the content changed — only its labeling. That is the whole technique, and its power is proportional to how much material your prompt carries.
+Now CLD knows what to debug, what to trust as reference, and what your task is, because your instruction sits outside both blocks.
 
-## Even small inputs benefit
+Nothing about your content changed. Only its labeling did. That is the whole technique, and its power grows with how much material your prompt carries.
 
-Structure is not only for twenty-page dumps. In the meal-planning prompt, the athlete's details are just four lines, but wrapping them still helps:
+## Applying Structure to Your Prompts
+
+Do not save tags only for twenty-page dumps. Even small inputs benefit.
+
+Look at your meal-planning prompt. The athlete's details are just four lines, but you should still wrap them:
 
 ```python
-def meal_plan_prompt(inputs: dict) -> str:
-    return f"""Generate a one-day meal plan for an athlete that meets their dietary restrictions.
-
-<athlete_information>
-- Height: {inputs["height"]}
-- Weight: {inputs["weight"]}
-- Goal: {inputs["goal"]}
-- Dietary restrictions: {inputs["restrictions"]}
-</athlete_information>
-
-Guidelines:
-1. Include an accurate daily calorie total.
-2. Show protein, fat, and carbohydrate amounts.
-3. Specify when to eat each meal.
-4. Use only foods that fit the restrictions.
-5. List all portion sizes in grams.
-6. Keep it budget-friendly if the inputs mention a budget.
-"""
+def build_meal_prompt(athlete: dict) -> str:
+    guidelines = [
+        "Include an accurate daily calorie total.",
+        "Show protein, fat, and carbohydrate amounts.",
+        "Specify when to eat each meal.",
+        "Use only foods that fit the restrictions.",
+        "List all portion sizes in grams.",
+        "Keep it budget-friendly if the inputs mention a budget.",
+    ]
+    numbered = "\n".join(
+        f"{i}. {rule}" for i, rule in enumerate(guidelines, start=1)
+    )
+    return (
+        "Generate a one-day meal plan for an athlete "
+        "that meets their dietary restrictions.\n\n"
+        "<athlete_information>\n"
+        f"- Height: {athlete['height']}\n"
+        f"- Weight: {athlete['weight']}\n"
+        f"- Goal: {athlete['goal']}\n"
+        f"- Dietary restrictions: {athlete['restrictions']}\n"
+        "</athlete_information>\n\n"
+        f"Guidelines:\n{numbered}\n"
+    )
 ```
 
-The tag marks those four lines as *external input about a person*, distinct from your instructions and guidelines. That distinction matters more than it looks: input values are untrusted, variable, and sometimes adversarial or malformed, while instructions are yours. Labeling the boundary is the first step toward treating them differently — a theme that returns in earnest when tools and retrieved documents enter the picture later in the course.
+Your tag marks those four lines as external input about a person, distinct from your instructions and your guidelines.
 
-## When to reach for tags
+That distinction matters more than it looks. Input values are untrusted, variable, and sometimes adversarial or malformed. Your instructions are yours.
 
-XML structure earns its tokens when a prompt mixes kinds of content:
+Labeling the boundary is your first step toward treating the two differently — a theme that returns in earnest when tools and retrieved documents enter the picture later in the course.
+
+## Key Benefits
+
+Reach for XML structure when your prompt mixes kinds of content:
 
 - **Large interpolated data** — records, logs, transcripts, documents.
-- **Multiple sources** that must not be confused — code vs. docs, draft vs. style guide, question vs. context passages.
-- **Examples** — sample inputs and ideal outputs, which the next lesson structures with tags.
+- **Multiple sources** you must not let CLD confuse — code versus docs, draft versus style guide, question versus context passages.
+- **Examples** — sample inputs and ideal outputs, which you will structure with tags in the next lesson.
 - **User-supplied input** embedded in a template, where the boundary between your instructions and their text should be explicit.
-- **Long prompts generally**, where sections benefit from visible organization for both the model and the humans maintaining the prompt.
+- **Long prompts generally**, where visible sections help both CLD and the humans maintaining the prompt.
 
-For a short, single-purpose prompt with no interpolated material, tags add ceremony without benefit. The rule of thumb: if a reader could mistake one part of your prompt for another, tag the parts.
+Skip the tags when your prompt is short, single-purpose, and carries no interpolated material. There, they add ceremony without benefit.
 
-## Maintainability is a real benefit
+Use this rule of thumb: if a reader could mistake one part of your prompt for another, tag the parts.
 
-There is a human side to this. A tagged prompt template reads like a document with sections; you can find the guidelines, swap the data block, or add an examples section without re-reading the whole string. When an evaluation regresses, you can diff versions section by section. Prompts in production are code, and structure is what makes code maintainable. The model parses tagged prompts more reliably, and so do your teammates.
+You also get a human benefit. A tagged template reads like a document with sections. You can find the guidelines, swap the data block, or add an examples section without re-reading the whole string.
 
-One caution: tags delimit, they do not sanitize. Wrapping untrusted input in `<user_input>` tags helps the model distinguish it from instructions, but it is not a security boundary by itself. Treat it as clarity, not armor.
+When an evaluation regresses, you can diff your versions section by section. Your prompts in production are code, and structure is what makes code maintainable. CLD parses tagged prompts more reliably, and so do your teammates.
+
+Keep one caution in mind. Tags delimit; they do not sanitize. Wrapping untrusted input in `<user_input>` tags helps CLD distinguish it from your instructions, but it is not a security boundary by itself.
+
+Treat tags as clarity, not armor.
 
 ## Key takeaways
 

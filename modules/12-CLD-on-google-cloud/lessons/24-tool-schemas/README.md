@@ -14,88 +14,124 @@ By the end of this lesson you should be able to:
 - Produce the schema for `get_current_datetime`, including argument descriptions and defaults.
 - Use CLD itself to draft schemas, and add `ToolParam` type safety.
 
-## Why a schema exists
+You have written your tool function. Your next step is to describe it to CLD.
 
-Your tool function is Python code on your server. CLD cannot see it. Everything CLD knows about the tool — that it exists, what it is for, what arguments it takes — comes from a JSON description you include in the API request. That description is the tool schema, and it functions as documentation written for a very literal reader: CLD reads it and decides, from the text alone, whether to call the tool and what to pass.
+You do that with a JSON schema. It tells CLD what arguments your function expects and how to use it, and it acts as documentation CLD reads to decide when and how to call your tools.
 
-This makes the schema the highest-leverage artifact in tool use. A capable function behind a vague schema gets ignored or miscalled. A modest function behind a precise schema gets used exactly right. When tool behavior disappoints, the schema — especially the description — is the first place to look.
+That makes the schema the highest-leverage artifact in tool use. Your function is Python on your server, and CLD cannot see it. Everything CLD knows about the tool comes from this description.
 
-## JSON Schema, briefly
+A capable function behind a vague schema gets ignored or miscalled. A modest function behind a precise schema gets used exactly right. When tool behavior disappoints you, look at the schema first, and at the description in particular.
 
-The argument portion uses JSON Schema, a long-standing data-validation specification that predates Al tooling. The Al ecosystem adopted it because it already solved the problem of describing structured inputs: types, required fields, nested objects, allowed values. You do not need the whole specification — tool schemas use a practical subset: objects with named properties, each property typed (`string`, `number`, `integer`, `boolean`, `array`, `object`) and described, plus a `required` list.
+## Understanding JSON Schema
 
-## The three parts of a tool specification
+JSON Schema is not specific to Al or to tool calling. It is a widely used data-validation specification that has been around for years.
 
-Every tool you offer CLD is described by three fields:
+The Al community adopted it because it already solved your problem: describing structured inputs. Types, required fields, nested objects, allowed values, all in a standard format.
 
-- **`name`** — the identifier CLD uses to request the tool, matching your function name, e.g. `get_current_datetime` or `get_weather`.
-- **`description`** — prose explaining the tool: what it does, when to use it, what it returns. This is the field CLD reasons over when choosing between tools.
-- **`input_schema`** — the JSON Schema for the arguments: an object whose `properties` define each parameter's type and description, and whose `required` array lists which parameters must be supplied.
+You do not need the whole specification. Tool schemas use a practical subset: objects with named properties, each property typed and described, plus a `required` list.
 
-For a weather tool, the input schema would declare a single required string property, `location`, described as the place to fetch weather for. For the datetime tool, one optional string, `date_format`.
+The property types you will reach for are `string`, `number`, `integer`, `boolean`, `array`, and `object`.
 
-## Writing descriptions that work
+Picture the schema for a weather tool. Its `input_schema` is an object with one required string property, `location`, described as the place to fetch weather for. Your datetime tool is similar, with one optional string, `date_format`.
 
-The description is not a label; it is instructions to a decision-maker. Guidelines from the lesson:
+Every complete tool specification has three main parts:
 
-- **Cover three things:** what the tool does, when CLD should reach for it, and what comes back. "Returns the current date and time" is a start; adding "use this whenever the user refers to relative times like 'tomorrow' or 'in an hour'" is what makes CLD actually call it at the right moment.
-- **Aim for three to four sentences.** Enough to disambiguate from similar tools, short enough to stay sharp. One vague sentence under-specifies; a page of prose dilutes.
-- **Describe every argument too.** Each property gets its own description: what it means, what format it expects, what values are sensible. Argument descriptions are where format errors are prevented — if `date_format` expects Python `strftime` codes, say so, or CLD will invent its own convention.
+- **`name`** — the identifier CLD uses to request the tool, matching your function name, such as `get_weather` or `get_current_datetime`.
+- **`description`** — prose explaining what the tool does and when to use it. This is the field CLD reasons over when it chooses between tools.
+- **`input_schema`** — the JSON Schema for the arguments: an object whose `properties` define each parameter's type and description, and whose `required` array lists which parameters you must supply.
 
-A useful mental model: the description is the only documentation your tool's caller will ever read, and the caller is diligent but literal. Write for that reader.
+## Writing Effective Descriptions
 
-## Let CLD draft the schema
+The description field is where you help CLD most, so treat it as instructions to a decision-maker rather than as a label. Follow these best practices:
 
-Writing JSON Schema by hand is error-prone boilerplate, and there is a shortcut the lesson endorses: ask CLD to write it. Paste your tool function into a chat, attach Anthropic's tool-use documentation as context, and ask for a valid JSON schema spec for tool calling that follows the documented best practices. CLD is good at this — it knows the format and will produce a well-structured schema with sensible descriptions.
+- **Explain three things:** what the tool does, when CLD should reach for it, and what it returns. Saying it returns the current date and time is a start. Adding that CLD should use it whenever the user refers to relative times like "tomorrow" or "in an hour" is what gets it called at the right moment.
+- **Aim for 3–4 sentences.** That is enough to separate your tool from similar ones and short enough to stay sharp. One vague sentence under-specifies; a page of prose dilutes.
+- **Describe each argument in detail too.** Every property gets its own description: what it means, what format it expects, what values are sensible.
 
-Treat the result as a draft, not gospel. Check that the name matches your function, that required fields match your signature, that defaults agree, and that the description says when to use the tool in terms of *your* application. The generation saves typing; the review is where correctness comes from. This pattern — model drafts, human verifies — recurs throughout building with CLD.
+That last point is where you prevent format errors. If your `date_format` expects Python `strftime` codes, say so in its description. Otherwise CLD will invent its own convention.
 
-## The datetime schema in code
+The `input_schema` section then carries those parameters in standard JSON Schema form, with type information and a detailed description for each argument.
 
-Here is the schema for the project's first tool, stored in a variable named after the function with a `_schema` suffix, a convention that keeps pairs easy to find as the tool count grows:
+Use this mental model: the description is the only documentation your tool's caller will ever read, and that caller is diligent but literal. Write for that reader.
+
+## The Easy Way: Let CLD Write Your Schema
+
+You do not have to write JSON Schema from scratch. Writing it by hand is error-prone boilerplate, and you can use CLD itself to generate it. Here is the process:
+
+1. Copy your tool function.
+2. Go to CLD and ask it to write a JSON schema for tool calling.
+3. Include Anthropic's documentation on tool use as context.
+4. Let CLD generate a properly formatted schema that follows the documented best practices.
+
+Your prompt can be as direct as asking CLD to write a valid JSON schema spec for tool calling for this function, following the best practices in the attached documentation. CLD knows the format and will hand you a well-structured schema with sensible descriptions.
+
+Treat what you get back as a draft, not gospel. Check that the name matches your function, that the required fields match your signature, and that the defaults agree.
+
+Check, too, that the description says when to use the tool in terms of your application, not in generic terms. The generation saves you typing; your review is where correctness comes from.
+
+You will see that pattern again and again as you build with CLD: the model drafts, you verify.
+
+## Implementing the Schema in Code
+
+Once you have your schema, copy it into your code file. Use a consistent naming pattern, the function name with a `_schema` suffix, so pairs stay easy to find as your tool count grows:
+
+```python
+get_current_datetime_schema = {
+    "name": "get_current_datetime",
+    "description": (
+        "Returns the current date and time, formatted according to the "
+        "specified format. Use this whenever you need to know the current "
+        "moment, or when the user refers to relative times such as "
+        "'tomorrow', 'in 24 hours', or 'next Thursday'."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "date_format": {
+                "type": "string",
+                "description": (
+                    "Format for the returned datetime, using Python "
+                    "strftime format codes, e.g. '%Y-%m-%d %H:%M:%S'."
+                ),
+                "default": "%Y-%m-%d %H:%M:%S",
+            }
+        },
+        "required": [],
+    },
+}
+```
+
+Notice a few details as you read it.
+
+`required` is empty, because `date_format` has a default in your function. CLD may call the tool with no arguments at all, and often will. That is fine, because your default format is the most useful one.
+
+You declare the default in the schema as well as in the function. The schema copy tells CLD what it will get if it omits the argument; the function copy enforces it. Keep the two in agreement.
+
+Your description names trigger situations, relative time references, and not just the mechanism. That sentence is what connects a user's "a week from Thursday" to this tool.
+
+## Adding Type Safety
+
+For better type checking, import the `ToolParam` type from the Anthropic library and wrap your dictionary in it:
 
 ```python
 from anthropic.types import ToolParam
 
-get_current_datetime_schema = ToolParam(
-    {
-        "name": "get_current_datetime",
-        "description": (
-            "Returns the current date and time, formatted according to the "
-            "specified format. Use this whenever you need to know the current "
-            "moment, or when the user refers to relative times such as "
-            "'tomorrow', 'in 24 hours', or 'next Thursday'."
-        ),
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "date_format": {
-                    "type": "string",
-                    "description": (
-                        "Format for the returned datetime, using Python "
-                        "strftime format codes, e.g. '%Y-%m-%d %H:%M:%S'."
-                    ),
-                    "default": "%Y-%m-%d %H:%M:%S",
-                }
-            },
-            "required": [],
-        },
-    }
-)
+get_current_datetime_schema = ToolParam({
+    # your schema dictionary here
+})
 ```
 
-Details to notice:
+This is not strictly necessary for functionality. Your tool works without it.
 
-- **`required` is empty** because `date_format` has a default in the function. CLD may call the tool with no arguments at all — and often will, which is fine, because the default format is the most useful one.
-- **The default is declared in the schema** as well as the function. The schema copy informs CLD what it will get if it omits the argument; the function copy enforces it. Keep the two in agreement.
-- **The description names trigger situations** — relative time references — not just the mechanism. That sentence is what connects the user's "a week from Thursday" to this tool.
-- **`ToolParam`** from `anthropic.types` wraps the dictionary for type checking. It is optional at runtime, but it catches malformed schemas in your editor and type checker instead of at request time, which is where you want errors to surface.
+What it buys you is earlier errors. A malformed schema surfaces in your editor and your type checker instead of at request time, which is where you want errors to appear.
 
-## Schemas are prompts
+Step back and see what you now have. A well-written tool function plus a detailed JSON schema gives CLD everything it needs to understand and properly use your tools in conversation.
 
-It helps to think of the schema as part of your prompt, because functionally it is: text you send that shapes CLD's behavior. It deserves the same care as prompt engineering — clarity, specificity, examples of formats — and the same empirical loop. If CLD calls the wrong tool, or passes malformed arguments, revise the description and measure again. The evaluation habits from the previous section apply unchanged.
+It also helps you to think of the schema as part of your prompt, because functionally it is: text you send that shapes CLD's behavior. Give it the same care you give prompt engineering, and the same empirical loop.
 
-With function and schema in hand, the tool is ready to offer. The next lesson sends it: including the schema in a request, and handling the multi-block response CLD returns when it decides to call.
+If CLD calls the wrong tool, or passes malformed arguments, revise the description and measure again. The evaluation habits from earlier in the course apply unchanged.
+
+With function and schema in hand, your tool is ready to offer. Next you send it: you include the schema in a request, and you handle the multi-block response CLD returns when it decides to call.
 
 ## Key takeaways
 

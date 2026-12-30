@@ -14,46 +14,33 @@ By the end of this lesson you should be able to:
 - Implement the commands CLD will request, safely, in your own application.
 - Judge when embedding file editing in your app beats using an existing Al editor.
 
-## A built-in tool with a twist
+**Important note:** you can find the tool version strings for all model versions in Anthropic's text editor tool documentation at platform.CLD.com. Check there before you wire this up.
 
-Every tool so far was yours end to end: you wrote the function and the schema describing it. The text editor tool breaks that pattern. It is a built-in tool whose schema CLD already knows — a standardized interface for viewing and editing files — but whose implementation is still your responsibility. CLD knows how to *ask* for file operations; your code performs them on your filesystem.
+CLD ships with one built-in tool you do not have to design from scratch: the text editor tool. It lets CLD work with files and directories the way you would in an ordinary editor.
 
-That split is worth pausing on, because it defines a category: Anthropic-defined tools where the interface is standardized and trained into the model, and the execution environment is yours. The model has deep familiarity with this tool's commands from training, so it uses them fluently and predictably — better than it would use a home-grown file-editing schema you invented. In exchange, you write the handler that turns requests into real file operations, with all the safety decisions that entails.
+## What the Text Editor Tool Can Do
 
-## What it can do
-
-The tool covers the core operations of a text editor:
+You get the core operations of a text editor:
 
 - **View** a file's contents, or list a directory.
-- **View a range of lines** in a file, for large files where the whole content would swamp the context.
-- **Replace text** — find an exact string and substitute new text, the workhorse of code edits.
-- **Create new files** with given content.
+- **View a range of lines** in a file, so a large file does not swamp the context.
+- **Replace text** — find an exact string and substitute new text. This is your workhorse for code edits.
+- **Create new files** with content CLD supplies.
 - **Insert text** at a specific line.
 
-Together these are enough for CLD to act as a working software engineer inside your application: read a codebase file by file, make targeted edits, create tests, and iterate — the same loop Al code editors run, embedded in your product instead of theirs.
+Together, these let CLD act as a working software engineer inside your application. It can read a codebase file by file, make targeted edits, create tests, and iterate — the same loop Al code editors run, except embedded in your product instead of theirs.
 
-## The schema stub and versions
+## Understanding the Implementation Requirements
 
-You do include a schema entry when offering the tool, but it is a stub: a versioned `type` string and the tool `name`. CLD expands that stub internally into the full specification — commands, paths, line ranges, old/new text parameters — that it was trained on.
+Here is the part that trips people up. The schema is built into CLD, but the implementation is still yours. CLD knows how to *ask* for file operations; you write the code that actually performs them on your filesystem.
 
-```python
-def get_text_edit_schema(model: str) -> dict:
-    if model.startswith("CLD-haiku-4-5"):
-        return {
-            "type": "text_editor_20250728",
-            "name": "str_replace_based_edit_tool",
-        }
-    # Other model families use their own version strings;
-    # check Anthropic's text editor tool documentation for the
-    # exact type string your model expects.
-    raise ValueError(f"No text editor schema mapping for model: {model}")
-```
+Compare that with your custom tools, where you wrote both halves: the JSON schema and the function. Here Anthropic defines the interface and trains CLD on it, so CLD uses these commands fluently and predictably — better than it would use a home-grown file-editing schema you invented. In exchange, you own the handler, and every safety decision that comes with it.
 
-The version string is model-dependent, and getting it wrong means the tool will not work. Anthropic's documentation for the text editor tool lists the correct type string per model version — consult it when you wire this up, and when you change models, because the stub must change with them. This is also a place to verify availability for your deployment path: built-in tool support can vary by platform and model, so confirm the combination you run on Vertex supports the version you declare before building on it.
+That split defines a category worth naming: Anthropic-defined tools, where the interface is standardized and the execution environment is yours. You will meet the third category, server tools, in the next lesson.
 
-## Implementing the commands
+### Implementing the commands
 
-When CLD calls the tool, the tool-use block's `input` contains a `command` and its parameters — a `path`, and depending on the command, a `view_range`, `old_str`/`new_str` for replacement, `file_text` for creation, or an insert line and text. Your handler dispatches on the command:
+When CLD calls the tool, the tool-use block's `input` carries a `command` and its parameters: a `path`, plus a `view_range`, `old_str`/`new_str` for replacement, `file_text` for creation, or an insert line and text, depending on the command. Your handler dispatches on the command:
 
 ```python
 import os
@@ -101,26 +88,63 @@ def run_text_editor(command: str, path: str, **kwargs) -> str:
     raise ValueError(f"Unknown command: {command}")
 ```
 
-This plugs into the existing machinery: a branch in `run_tool` for the tool's name, results returned as tool-result blocks, errors as `is_error` results CLD can react to. Note the `str_replace` guard — requiring exactly one match. That check is the difference between a precise edit and a silent corruption when the target string appears multiple times; CLD, told the match was ambiguous, will view more context and retry with a longer, unique string. Error messages as guidance, again.
+Plug this into the machinery you already have: a branch in `run_tool` for the tool's name, results returned as tool-result blocks, errors as `is_error` results CLD can react to.
 
-## Safety is your job
+Note the guard on `str_replace`: the target must match exactly once. That check is the difference between a precise edit and silent corruption when the string appears several times. Tell CLD the match was ambiguous and it will view more context, then retry with a longer, unique string. Your error messages are guidance, as ever.
 
-Because you implement execution, you own the blast radius. Before offering this tool anywhere real:
+### Safety is your job
+
+Because you implement execution, you own the blast radius. Before you offer this tool anywhere real:
 
 - **Confine paths.** Resolve every requested path and verify it sits inside an allowed workspace directory. Without this, `../../` walks CLD — or a prompt injection steering CLD — across your filesystem.
-- **Decide write policy.** Read-only viewing is far safer than editing. Many applications allow view freely and gate writes behind review, tests, or version control.
-- **Work in a sandbox or a git checkout**, so every change is diffable and revertible. Treat CLD's edits like a junior engineer's pull request: inspect before merging.
-- **Log every operation.** File mutations by an Al should be auditable after the fact.
+- **Decide your write policy.** Viewing is far safer than editing. Many applications allow view freely and gate writes behind review, tests, or version control.
+- **Work in a sandbox or a git checkout**, so every change is diffable and revertible. Treat CLD's edits like a junior engineer's pull request: inspect before you merge.
+- **Log every operation**, so file mutations by an Al stay auditable after the fact.
 
-None of this is optional garnish. A file-editing tool is, by design, a code-execution-adjacent capability, and the standardization that makes it fluent also makes it powerful.
+None of this is optional garnish. A file-editing tool is, by design, adjacent to code execution, and the standardization that makes it fluent also makes it powerful.
 
-## In action
+## Schema Versions
 
-Ask CLD to open `./main.py` and summarize it, and it calls the tool to view the file, reads the result, and answers from the actual contents. Extend the request — implement a function computing pi to five digits in `main.py`, then create `./test.py` testing it — and CLD views the existing file, replaces its contents with the implementation, and creates the test file, chaining tool calls through the loop you built. The conversation reads like pair programming because, mechanically, it is: read, edit, create, verify.
+You do include a schema entry when you offer the tool, but it is only a stub: a versioned `type` string and the tool `name`. The exact stub depends on which model you are running:
 
-## Why not just use an Al editor?
+```python
+def get_text_edit_schema(model: str) -> dict:
+    if model.startswith("CLD-haiku-4-5"):
+        return {
+            "type": "text_editor_20250728",
+            "name": "str_replace_based_edit_tool",
+        }
+    # Other model families use their own version strings;
+    # check Anthropic's text editor tool documentation for the
+    # exact type string your model expects.
+    raise ValueError(f"No text editor schema mapping for model: {model}")
+```
 
-If a human is sitting in an editor, use the editor's assistant. The text editor tool is for when there is no editor: your application needs programmatic file editing — automated refactoring services, document pipelines, coding agents running headless on Vertex, environments where a full IDE is unavailable. It lets you embed editor-grade file manipulation in your own product, under your own safety policy, driven by your own prompts.
+CLD expands that stub internally into the full specification it was trained on — commands, paths, line ranges, old and new text. Get the version string wrong and the tool will not work, so consult the documentation when you wire this up and again when you change models. The stub has to change with them.
+
+Also verify availability for your deployment path. Built-in tool support can vary by platform and model, so confirm the combination you run on Vertex supports the version you declare before you build on it.
+
+## Practical Example
+
+Ask CLD to open `./main.py` and summarize what is in it. CLD will:
+
+1. Call the tool to view the file.
+2. Read the contents from your result.
+3. Answer from what the file actually says.
+
+Then push further. Ask CLD to write a function in `main.py` that computes pi to the fifth digit, and to create a `./test.py` that tests it. CLD will:
+
+1. View the existing `main.py`.
+2. Replace its contents with the new implementation.
+3. Create `test.py` with the tests.
+
+The conversation reads like pair programming because, mechanically, it is: read, edit, create, verify, all chained through the loop you built.
+
+## Why Use the Text Editor Tool?
+
+You might wonder why this exists when modern editors already have Al assistants built in. If a human is sitting in an editor, use that editor's assistant.
+
+Reach for the text editor tool when there is no editor. It earns its place when you are building an application that must edit files programmatically — an automated refactoring service, a document pipeline, a coding agent running headless on Vertex — or when you are working somewhere a full IDE is unavailable. You get editor-grade file manipulation inside your own product, under your own safety policy, driven by your own prompts.
 
 ## Key takeaways
 
