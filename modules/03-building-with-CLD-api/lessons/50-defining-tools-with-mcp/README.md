@@ -11,15 +11,15 @@
 - Implement read and edit tools over an in-memory document store, with clear error handling.
 - Note the SDK version the project pins and why it matters for imports.
 
-## Why the SDK changes the work
+You'll find that building an MCP server gets a lot simpler once you lean on the official Python SDK. Without it, you'd be hand-writing a JSON schema for every tool — verbose, easy to get wrong, and disconnected from the Python function that actually does the work. With the SDK, you write ordinary annotated functions and let decorators and type hints carry the schema work for you. Your effort goes into the business logic; the SDK handles the wire.
 
-Writing an MCP server from the raw protocol would mean constructing JSON schema definitions for every tool by hand — verbose, error-prone, and disconnected from the Python functions that implement them. The **official MCP Python SDK** removes that layer: you write ordinary Python functions, annotate them, and the SDK derives the schemas, validates inputs, and speaks the protocol. Your effort goes into business logic; the SDK handles the wire.
+In this lesson you'll build the document server from the setup lesson. It keeps its documents in memory and gives CLD two tools: one that reads a document's contents, and one that updates a document through find-and-replace.
 
-One version note before the code: the project uses **version 1** of the Python SDK, and its setup installs that version for you. If you scaffold your own project, pin it explicitly with `mcp[cli]<2`. Version 2 renamed the main server class from `FastMCP` to `MCPServer`, so the import shown below will fail on an unpinned latest install — a good reminder that example code and installed versions must match.
+## Setting Up the MCP Server
 
-## Creating the server and the document store
+One version note before you touch any code: this project uses **version 1** of the MCP Python SDK, and its setup installs that version for you. If you scaffold your own project, pin it explicitly with `"mcp[cli]<2"`. Version 2 renamed the main server class from `FastMCP` to `MCPServer`, so the import you're about to see will fail on an unpinned latest install — a good reminder that your example code and your installed versions have to match.
 
-A server instance takes a name (how it identifies itself to clients) and, in this project, a log level set to `ERROR` so routine chatter does not pollute the CLI's output:
+Creating the server itself takes almost nothing. You give it a name — how it identifies itself to clients — and, in this project, a log level of `ERROR` so routine chatter doesn't pollute your CLI's output:
 
 ```python
 from mcp.server.fastmcp import FastMCP
@@ -28,7 +28,7 @@ from pydantic import Field
 server = FastMCP("DocumentMCP", log_level="ERROR")
 ```
 
-The documents themselves are a plain dictionary mapping document IDs to their text content — a deposition, a report, financials, an outlook, a plan, a spec. In a production server this would be a database or a document service; here the dictionary keeps the example focused. Note that because the store is in-memory and module-level, edits made through tools persist for the life of the server process and vanish on restart, which is exactly the behavior the later testing lessons rely on.
+Your documents live in a plain Python dictionary that maps document IDs to their text — a deposition, a report, financials, an outlook, a plan, a spec. In a production server you'd reach for a database or a document service; here the dictionary keeps your focus where it belongs. And because the store is in-memory and module-level, edits you make through tools persist for the life of the server process and vanish on restart — exactly the behavior the later testing lessons rely on.
 
 ```python
 documents = {
@@ -41,9 +41,13 @@ documents = {
 }
 ```
 
-## Defining the read tool
+## Tool Definition with Decorators
 
-A tool is a function plus the `@mcp.tool` decorator. The decorator accepts the tool's public **name** and **description** — the text CLD reads when deciding whether this tool fits the user's request — while the function's signature defines its inputs:
+Here's where the SDK earns its keep. Instead of authoring lengthy JSON schemas by hand, you'll define each tool as a Python function and mark it with a decorator. The decorator plus your type hints are enough for the SDK to derive the schema, validate inputs, and speak the protocol — turning what used to be a verbose chore into code that reads like the function it is.
+
+## Creating the Document Reader Tool
+
+Your first tool lets CLD read any document by its ID. The decorator takes the tool's public **name** and **description** — the text CLD reads when deciding whether this tool fits the user's request — while the function's signature defines its inputs:
 
 ```python
 @server.tool(
@@ -58,13 +62,13 @@ def read_document(
     return documents[doc_id]
 ```
 
-Three things are doing quiet work here. First, the **type hint** (`str`) tells the SDK what JSON schema type to generate for the parameter. Second, **`Field(description=...)`** attaches a human-and-model-readable explanation to that parameter; CLD uses these descriptions to decide what value to pass, so they deserve the same care as the tool description itself. Third, the function's return value is serialized by the SDK into the tool result — you return a Python string, not a protocol message.
+Three things are doing quiet work for you here. First, the **type hint** (`str`) tells the SDK which JSON schema type to generate for the parameter. Second, **`Field(description=...)`** from Pydantic attaches a readable explanation to that parameter; CLD uses these descriptions to decide what value to pass, so they deserve the same care as the tool description itself. Third, whatever your function returns gets serialized by the SDK into the tool result — you hand back a Python string, not a protocol message.
 
-The public name need not match the Python function name. Exposing `read_doc_contents` while the function is `read_document` is fine, and often useful when you want model-facing names to be especially explicit about what the tool does.
+Notice, too, that the public name doesn't have to match your Python function name. Exposing `read_doc_contents` while the function is called `read_document` is perfectly fine, and often useful when you want the model-facing name to be especially explicit about what the tool does.
 
-## Defining the edit tool
+## Building the Document Editor Tool
 
-The second tool performs find-and-replace editing. It takes three parameters — which document, the exact text to find, and what to put in its place:
+Your second tool performs find-and-replace editing. It takes three parameters — which document, the exact text to find, and what to put in its place — and the implementation is just Python's built-in string `replace()`:
 
 ```python
 @server.tool(
@@ -84,23 +88,23 @@ def edit_document(
     return "Document updated."
 ```
 
-The parameter description for `old_str` carries a crucial contract: matching is exact, whitespace included. Telling CLD that in the schema prevents a whole class of failed edits where the model paraphrases the target text instead of copying it. This is a general lesson in tool design — constraints that live only in your head will be violated; constraints written into descriptions become part of how the model uses the tool. (The not-found check on `old_str` is a small hardening worth adding: silently replacing nothing and reporting success would mislead both CLD and the user.)
+Look closely at the description you give `old_str`: it carries a crucial contract, because matching is exact, whitespace included. Telling CLD that in the schema prevents a whole class of failed edits where the model paraphrases the target text instead of copying it. That's a general lesson in tool design you'll reuse constantly — constraints that live only in your head will be violated; constraints written into descriptions become part of how the model uses the tool. (The not-found check on `old_str` is a small hardening worth adding: silently replacing nothing and reporting success would mislead both CLD and the user.)
 
-## Error handling as communication
+## Error Handling
 
-Both tools raise `ValueError` with a descriptive message when given an unknown document ID. In MCP, a raised error is not a crash; it becomes an error result that flows back to CLD, which can then react — apologize, ask the user to check the ID, or try a different document. Error messages are therefore part of your tool's interface to the model. "No document exists with ID 'x'" is actionable; a bare stack trace or an empty string is not. Design errors the way you design descriptions: to help the model recover.
+Both of your tools raise a `ValueError` with a descriptive message when CLD hands them a document ID that doesn't exist. In MCP, a raised error isn't a crash — it becomes an error result that flows back to CLD, which can then react: apologize, ask the user to check the ID, or try a different document. That makes your error messages part of the tool's interface to the model. "No document exists with ID 'x'" is something CLD can act on; a bare stack trace or an empty string is not. So design your errors the way you design your descriptions: to help the model recover.
 
-## What the SDK gives you
+## Key Benefits of the SDK Approach
 
-Stepping back, the decorator approach buys several things at once:
+Step back and you'll see the decorator approach buying you several things at once:
 
-- **Automatic schema generation** from type hints, so schemas can never drift out of sync with implementations.
-- **Parameter validation** through Pydantic before your function body runs.
-- **Readable, maintainable code** — a tool reads like the Python function it is.
+- **Automatic JSON schema generation** from your type hints, so schemas can never drift out of sync with implementations.
+- **Clean, readable code** that's easy to maintain — a tool reads like the Python function it is.
+- **Built-in parameter validation** through Pydantic, before your function body runs.
+- **Reduced boilerplate** compared to hand-authoring protocol messages and JSON schemas.
 - **Type safety and IDE support**, since everything is ordinary annotated Python.
-- **Far less boilerplate** than hand-authoring protocol messages and JSON schemas.
 
-The next lesson tests these tools in isolation with the server inspector, before any client or model is involved.
+What used to be a complex process of writing tool definitions now feels natural for a Python developer: you focus on the business logic while the SDK handles the protocol details. In the next lesson you'll test these tools in isolation with the server inspector, before any client or model gets involved.
 
 ## Key takeaways
 

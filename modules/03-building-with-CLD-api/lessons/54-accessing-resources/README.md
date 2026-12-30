@@ -10,27 +10,34 @@
 - Explain how `@`-mentions use resources to inject document contents directly into the prompt.
 - Articulate why resource injection can be more efficient than a tool call for known context.
 
-## From definition to use
+Last lesson you put two resources on your server: the JSON list of document IDs and the templated resource returning one document's text. Now you'll teach your client to ask for them, so server data can land directly in a prompt instead of waiting for CLD to request it through a tool call — a leaner way to hand an Al model context you already know it needs.
 
-The previous lesson defined two resources on the server: a JSON list of document IDs and a templated text resource for individual documents. Definitions alone do nothing; the client needs a way to request them, and the application needs the returned data in a form it can use. This lesson adds that capability to the client wrapper, completing the path from a user typing `@report.pdf` to CLD receiving the document's contents inside the prompt.
+## Understanding Resource Requests
 
-The flow at a high level: the user references a document, the application asks the MCP client to fetch the corresponding resource URI, the client sends the read request to the server and parses the response, and the application embeds the contents in the message it sends to CLD. CLD never has to ask for the document — it arrives as context, which is the defining trait of the resource pattern.
+Your client sits between your application and the MCP server, and fetching resources is one more job for that bridge: it sends the request and turns the reply into data your application can use straight away.
 
-## Implementing `read_resource`
+Here's the journey you're wiring up: someone types `@report.pdf`, your application asks the client to fetch the matching resource URI, and the returned contents are embedded in the message sent to CLD. CLD never asks for the document; it arrives as context. Application decides, client fetches, prompt carries the result — that's the resource pattern.
 
-The wrapper method takes a URI string, delegates to the session, and then interprets the result:
+## Implementing Resource Reading
+
+You'll add one method, `read_resource`, to your client wrapper. It takes the URI of the resource you want, passes the request to the session, and then interprets what comes back:
 
 ```python
-import json
-from typing import Any
-
-from pydantic import AnyUrl
-
-
 async def read_resource(self, uri: str) -> Any:
     result = await self.session().read_resource(AnyUrl(uri))
     resource = result.contents[0]
+    # parse `resource` by MIME type, as shown below
+```
 
+Two details are worth slowing down for. First, you wrap the URI in Pydantic's `AnyUrl`, because the session expects a proper URL object, not a bare string — a small type-safety gate where a malformed URI fails at the boundary instead of deep in the protocol layer.
+
+Second, `result.contents[0]`: a read response carries a *list* of content items, each with data plus metadata such as MIME type. This project's resources return exactly one item, so you take the first — but a resource you consume later might return several parts.
+
+## Handling Different Content Types
+
+What you do with that first item depends on what kind of data it holds, and the MIME type the server declared is your guide:
+
+```python
     if isinstance(resource, types.TextResourceContents):
         if resource.mimeType == "application/json":
             return json.loads(resource.text)
@@ -39,28 +46,39 @@ async def read_resource(self, uri: str) -> Any:
     raise ValueError(f"Unsupported resource content type: {type(resource)}")
 ```
 
-Several details are worth pausing on:
+This is where your careful `mime_type` declarations from the previous lesson pay off. A JSON payload gets parsed with `json.loads` into a real Python object, so your document list comes back as a `list[str]` your CLI can feed straight into autocomplete. Plain text passes through untouched as a string, ready to embed in a prompt. Either way, your method returns *usable data* rather than wire format, which keeps all the parsing logic in exactly one place.
 
-- **`AnyUrl` wrapping.** The session expects a proper URL object rather than a bare string, so the URI is wrapped with Pydantic's `AnyUrl`. This is a small type-safety gate: malformed URIs fail here, at the boundary, instead of deep in the protocol layer.
-- **`result.contents[0]`.** A read response carries a *list* of content items, each with its data and metadata such as MIME type. For this project's resources there is exactly one item, so the method takes the first. Knowing the list exists matters if you later consume resources that return multiple parts.
-- **Branching on MIME type.** This is where the server's `mime_type` declarations pay off. JSON payloads are parsed with `json.loads` into real Python objects — the document list comes back as a `list[str]` the CLI can feed to autocomplete. Plain text passes through as a string, ready to embed in a prompt. The client returns *usable data*, not wire format, which keeps parsing logic in exactly one place.
-- **Imports.** The method needs `json` for parsing and `AnyUrl` from Pydantic; `types` (from the MCP SDK) provides `TextResourceContents` for the isinstance check.
+You only handle text contents — reasonable here — but you say so loudly. A clear error beats silently returning `None`, which would resurface as a confusing failure during prompt assembly; if you add binary resources later, this error shows where the new handling belongs.
 
-Handling only text contents is a reasonable scope for this project, but note the explicit error for anything else. Silently returning `None` for an unhandled content type would surface later as a confusing failure in prompt assembly; failing loudly at the point of parsing tells you precisely what to implement next if you add binary resources.
+## Required Imports
 
-## The mention flow in the CLI
+To support the method, bring in two imports at the top of your client module:
 
-With `read_resource` in place, the mention feature works end to end. Typing `@` in the chat triggers an autocomplete list populated from the `docs://documents` resource. Selecting a document and submitting a question like "What's in the @report.pdf document?" causes the application to fetch `docs://documents/report.pdf` through the client and include the returned text in the prompt. CLD then answers from content it was handed, rather than deciding to call the read tool.
+```python
+import json
+from pydantic import AnyUrl
+```
 
-You can verify the distinction the same way as in earlier lessons: you know what the sample document says, so an answer reflecting its actual contents — arrived at without a tool round-trip — confirms the resource path is doing the work.
+`json` parses JSON resources; `AnyUrl` gives the URI the type the session expects. You'll also rely on `types` from the MCP SDK for `TextResourceContents`, and `Any` from `typing`, since your return value is a list in one case and a string in the other.
 
-## Why inject instead of tool-call?
+## Testing Resource Access
 
-Both paths can get document text in front of CLD, so why prefer resources here? When the *user* has already specified exactly which document matters, a tool call adds a needless decision point: CLD must choose to call the tool, the conversation spends a round-trip, and there is a chance the model answers without fetching. Resource injection is deterministic — the context is present from the first message, the interaction is faster, and the user's intent is honored directly. Tools remain the right choice when *CLD* must decide what it needs, explore, or act. The two primitives divide labor by who decides: user-specified context flows through resources; model-directed action flows through tools.
+With `read_resource` in place, you can exercise the whole mention feature through your CLI. Type `@` and you should see an autocomplete list, populated from your `docs://documents` resource. Pick a document, submit a question along the lines of "What's in the @report.pdf document?", and watch the sequence play out:
 
-## Separation of concerns
+- The available documents appear for you to choose from.
+- You select the one you want to reference.
+- Your application fetches that document's contents automatically, through `docs://documents/report.pdf`.
+- The fetched text is included in the prompt sent to CLD.
 
-Finally, notice the architectural payoff. `read_resource` becomes a building block: the autocomplete feature uses it for the ID list, prompt assembly uses it for document text, and future features can reuse it without knowing anything about sessions, URIs beyond the one they request, or MIME parsing. The client wrapper owns communication and parsing; application logic owns user experience. That boundary is what will let the prompts feature in the next lessons slot in as two more wrapper methods rather than a tangle of protocol code in the CLI.
+CLD then answers from content it was handed, rather than deciding to call your read tool. You can confirm the distinction the same way you have in earlier lessons: you know what the sample document says, so an answer reflecting its actual contents — reached without a tool round-trip — tells you the resource path is doing the work.
+
+That directness is the advantage. When the user has named exactly which document matters, a tool call adds a needless decision point, an extra round-trip, and a chance CLD answers without fetching. Resource injection is deterministic: context present from the first message, faster interaction, user intent honored directly. Save tools for when CLD must decide, explore, or act — who decides is still the dividing line.
+
+## Integration with Your Application
+
+Finally, notice the architecture: `read_resource` is a building block, not a one-off — autocomplete uses it for the ID list, prompt assembly for document text, and future features could list resources or fold other server data into prompts, knowing nothing about sessions or MIME parsing beyond the URI requested.
+
+That separation of concerns keeps your code clean: your client wrapper owns communication and parsing, while your application logic owns the user experience and decides how the data gets used. It's also why the prompts feature in the next lessons will slot in as a couple more wrapper methods, rather than protocol code tangled through your CLI.
 
 ## Key takeaways
 

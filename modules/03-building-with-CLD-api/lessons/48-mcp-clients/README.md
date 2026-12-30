@@ -10,47 +10,50 @@
 - Identify the core request/result message pairs for listing and calling tools.
 - Trace the complete flow of a user question through your server, the client, the MCP server, the outside service, and CLD.
 
-## The client's job
+You'll meet the **MCP client** as the piece of your own application that talks to MCP servers for you. Picture your server on one side and a server full of tools on the other: the client sits between them, inside your server (or your desktop app, or your CLI), and it's your way in to everything that tool server offers. Whenever you need something from an outside service, you don't assemble protocol messages yourself — you ask the client, and it takes care of the exchange underneath.
 
-If the MCP server is where tools live, the **MCP client** is how your application reaches them. It sits inside your server (or desktop app, or CLI) and owns everything about talking to MCP servers: establishing the connection, exchanging protocol messages, and handing results back to your application code in a usable form. Your application logic never speaks the protocol directly; it asks the client for tools and asks the client to run tools, and the client handles the message passing underneath.
+That's a separation you'll appreciate as your app grows. Your code gets to stay focused on the conversation: what the user just asked, what CLD decided to do about it, what you should show next. Connection handling and wire formats for each service you integrate live in the client instead, so your application logic never has to speak the protocol directly.
 
-That separation is the point. Your code should be concerned with the conversation — what the user asked, what CLD decided, what to show next — not with connection management or wire formats for every external service you integrate.
+## Transport Agnostic Communication
 
-## Transport agnostic communication
+Here's one of MCP's nicest properties: it doesn't lock you into a single way for the client and server to reach each other. You'll hear this called **transport agnostic** — the same protocol messages can travel over different communication methods, and you pick the one that fits how you've deployed things.
 
-MCP does not mandate a single channel between client and server; the protocol is **transport agnostic**, meaning the same messages can travel over different communication methods depending on how the two sides are deployed.
+Let's start with the setup you'll see most often while developing, and the one this section's project uses: both sides run on the **same machine** and talk through standard input/output (stdio). Your application launches the MCP server as a subprocess and swaps messages with it through its stdin and stdout. You'll like how little there is to manage — no network hop, no port to pick, and the server's lifetime simply follows your application's.
 
-The most common arrangement during development — and the one this section's project uses — runs the client and server on the **same machine**, communicating over standard input/output (stdio). Your application launches the MCP server as a subprocess and exchanges messages through its stdin and stdout. There is no network hop, no port to manage, and the server's lifetime is tied to your application's.
+But you're not stuck with that arrangement. When the server lives somewhere else — say a hosted MCP server run by a service provider and shared across many applications — you'll connect over a network transport instead, such as:
 
-But locality is a choice, not a requirement. Clients and servers can also connect over network transports such as HTTP or WebSockets, which is how you would reach a server running on another machine — for example, a hosted MCP server operated by a service provider, shared by many applications. The important consequence of transport agnosticism is that your client code and the server's tool implementations do not change when the deployment does: the same list-tools and call-tool exchanges happen whether the bytes move through a pipe or a socket.
+- HTTP
+- WebSockets
+- Various other network protocols
 
-## The message types
+The payoff of transport agnosticism is that moving from one arrangement to the other doesn't change your code. Whether the bytes move through a pipe or a socket, your client still asks for tools and runs tools in exactly the same way, and the server's tool implementations don't care either.
 
-Once connected, client and server exchange message types defined by the MCP specification. Two pairs cover the tool workflow:
+## Message Types
 
-- **`ListToolsRequest` / `ListToolsResult`** — the client asks, in effect, "what tools do you provide?" and the server replies with the list of available tools, including the schemas CLD needs to decide when and how to call them.
-- **`CallToolRequest` / `CallToolResult`** — the client asks the server to execute a specific tool with specific arguments, and the server returns the outcome.
+Once you're connected, you and the server trade message types that the MCP specification defines. For working with tools, you'll mostly live in two request/result pairs:
 
-These two exchanges map directly onto the two moments your application needs the server: before talking to CLD, when you must know which tools to offer; and after CLD responds with a tool request, when that request must actually be executed. Later lessons add parallel message pairs for resources and prompts, but the pattern — a request from the client, a typed result from the server — is the same throughout.
+**`ListToolsRequest` / `ListToolsResult`:** You ask the server, in effect, "what tools do you provide?" and it answers with the list of what's available, schemas included — the definitions CLD needs in order to decide when and how to call each one.
 
-## The complete flow, end to end
+**`CallToolRequest` / `CallToolResult`:** You ask the server to run one specific tool with specific arguments, and it sends the outcome back to you.
 
-It helps to see every participant in one scenario. Suppose a user of your GitHub-aware chat asks, "What repositories do I have?" Six parties are involved: the user, your server, the MCP client inside it, the MCP server, GitHub, and CLD.
+Notice how neatly these map onto the two moments you'll need the server. Before you talk to CLD, you have to know which tools to offer it — that's the list exchange. After CLD replies asking for a tool, that request has to actually run somewhere — that's the call exchange. Later lessons will add matching pairs for resources and prompts, but you'll see the same shape every time: a request goes out from your client, and a typed result comes back.
 
-1. **The user asks.** The question arrives at your server. Before it can involve CLD, your server needs the list of tools to offer, because CLD can only request tools it has been told about.
-2. **Your server asks the client for tools.** The MCP client sends a `ListToolsRequest` to the MCP server and receives a `ListToolsResult` describing its tools.
-3. **Your server calls CLD.** It sends the user's question together with the tool definitions. From CLD's perspective this is ordinary tool use; it neither knows nor cares that the tools came from an MCP server.
-4. **CLD requests a tool.** It decides it cannot answer from its own knowledge and responds with a tool-use request naming the appropriate tool and arguments.
-5. **Your server delegates execution.** It hands the tool name and arguments to the MCP client, which sends a `CallToolRequest` to the MCP server. The MCP server makes the real request to GitHub's API.
-6. **Results flow back.** GitHub returns the repository data; the MCP server wraps it in a `CallToolResult`; the client passes it to your server.
-7. **Your server returns the result to CLD.** As with any tool use, the result goes back in a follow-up message so CLD can incorporate it.
-8. **CLD answers.** With the data in context, it composes the reply — your list of repositories — and your server delivers it to the user.
+## Complete Flow Example
 
-Notice how responsibilities stay cleanly separated. CLD decides *what* is needed. Your server orchestrates the conversation. The MCP client owns protocol communication. The MCP server owns the integration with the outside service. No participant needs to know the others' internals.
+Let's put every participant on stage at once. Say you're building a GitHub-aware chat and a user asks you, "What repositories do I have?" Six parties are about to get involved: the user, your server, the MCP client inside it, the MCP server, GitHub, and CLD. Here's how you'll watch it unfold:
 
-## Why the abstraction pays off
+1. **The user asks.** The question lands on your server. Before CLD can get involved, you'll need the list of tools to offer, because CLD can only request tools you've told it about.
+2. **Your server asks the client for tools.** The MCP client sends a `ListToolsRequest` to the MCP server and gets a `ListToolsResult` back describing its tools.
+3. **Your server calls CLD.** You send the user's question together with those tool definitions. From CLD's side of the table this is plain tool use — it neither knows nor cares that the tools came from an MCP server.
+4. **CLD requests a tool.** It can tell it can't answer from its own knowledge, so it responds with a tool-use request naming the tool it wants and the arguments to use.
+5. **Your server delegates execution.** You hand the tool name and arguments to the MCP client, which sends a `CallToolRequest` to the MCP server — and the MCP server makes the real request to GitHub's API.
+6. **Results flow back.** GitHub returns the repository data, the MCP server wraps it in a `CallToolResult`, and the client passes it along to your server.
+7. **Your server returns the result to CLD.** Just like any tool use, the result goes back in a follow-up message so CLD can fold it into its thinking.
+8. **CLD answers.** Now that the data is in context, it writes the reply — your list of repositories — and your server delivers it to the user.
 
-The flow has many steps, but each is mechanical, and the client absorbs the protocol mechanics so your application code stays small: get tools, pass them to CLD, execute what CLD requests, return results. When you later connect a second or third MCP server — a database, a file system, an internal API — the pattern repeats without new integration code in your application. The next lessons implement exactly this: first the server side, then a client wrapper exposing `list_tools()` and `call_tool()` methods your CLI can call.
+Yes, that's a lot of steps, but look at how cleanly the responsibilities divide. CLD decides *what* is needed. Your server orchestrates the conversation. The MCP client owns the protocol communication. The MCP server owns the integration with the outside service. Nobody needs to know anyone else's internals.
+
+And because each step is mechanical, the client absorbs the protocol mechanics and your application code stays small: get the tools, pass them to CLD, run what CLD requests, return the results. When you later plug in a second or third MCP server — a database, a file system, an internal API — you'll repeat the same pattern without writing new integration code. In the lessons ahead you'll build exactly this, first the server side, then a client wrapper exposing `list_tools()` and `call_tool()` methods your CLI can call, and you'll see how each piece fits together in practice.
 
 ## Key takeaways
 

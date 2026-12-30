@@ -13,53 +13,50 @@ By the end of this lesson you should be able to:
 - Walk through a concrete workflow example end to end.
 - Explain the evaluator-optimizer pattern and why named workflow patterns are worth learning.
 
-## Beyond a single request
+Many of the tasks you will want to build cannot be completed in a single request to CLD. They need multiple steps, intermediate checks, tools, or iteration. Workflows and agents are your two strategies for structuring that extra work — and you have already been building both throughout this course. Every time you gave CLD tools and let it figure out how to complete a task, you built a small agent, whether or not you called it that.
 
-Many useful tasks cannot be completed in one call to CLD. They need multiple steps, intermediate checks, tools, or iteration. **Workflows** and **agents** are the two strategies for structuring that extra work — and, as the lesson points out, you have already been building both throughout this course. Every time you gave CLD tools and let it figure out how to complete a task, you built a small agent, whether or not you called it that.
+## When to Use Workflows vs Agents
 
-The distinction is about who decides the sequence of steps:
+The decision comes down to how well you understand the task in advance:
 
-- A **workflow** is a series of CLD calls arranged by *your code* in a predetermined order to solve a specific problem. You designed the flow; CLD performs the steps.
-- An **agent** receives a goal and a set of tools, and *CLD* decides the sequence — which tool to call, in what order, how many times — until the goal is met.
+- **Use workflows** when you can picture the exact flow or steps CLD should go through to solve a problem, or when your app's user experience already constrains your users to a known set of tasks. If you can enumerate the steps, encode them. You get predictability and testability, and usually lower cost, because you spend no model call deciding what to do next.
+- **Use agents** when you are not sure exactly what task, or what task parameters, you will give to CLD. If the space of possible requests is open-ended and the right sequence depends on what CLD discovers along the way, hand over the goal and the tools and let CLD navigate.
 
-Neither is more advanced than the other. They are different allocations of control, and choosing well is mostly a matter of being honest about how predictable your problem is.
+Keep the definitions straight, because the distinction is about who decides the sequence of steps. A **workflow** is a series of calls to CLD that your code arranges in a predetermined order to solve a specific problem: you designed the flow, and CLD performs the steps. An **agent** receives a goal and a set of tools, and CLD decides the sequence — which tool to call, in what order, how many times — until the goal is met.
 
-## When to use which
+Neither strategy is more advanced than the other. They are different allocations of control, and choosing well is mostly a matter of being honest with yourself about how predictable your problem is. Try this test: attempt to write the flowchart. If you can draw it completely, branches and all, build a workflow. If your honest flowchart contains a box labeled "figure out what to do here," that box is an agent — possibly one embedded inside an otherwise structured workflow.
 
-The decision comes down to how well you understand the task:
+## Example: Image to CAD Workflow
 
-- **Use a workflow** when you can picture the exact flow CLD should go through, or when your application's user experience already constrains people to a known set of tasks. If the steps are enumerable, encode them. You get predictability, testability, and usually lower cost, because no model call is spent deciding what to do next.
-- **Use an agent** when you are not sure exactly what task — or what task parameters — CLD will be given. If the space of possible requests is open-ended and the right sequence depends on what CLD discovers along the way, hand over the goal and the tools and let it navigate.
+Let's look at a practical workflow example. Imagine you build a web app where your users drag and drop an image of a metal part, and you return a STEP file — the industry-standard format for 3D models — in exchange.
 
-A useful test: try to write the flowchart. If you can draw it completely, including the branches, build a workflow. If the honest flowchart has a box labeled "figure out what to do here," that box is an agent — possibly embedded inside an otherwise structured workflow.
+This makes a perfect workflow candidate for you, because the process is the same for every upload. You have a good idea of exactly what to do when a user supplies an image file, and you can write all of it out in code as a predefined series of steps. Here is how your workflow breaks down:
 
-## Example: image to CAD file
-
-Imagine a web app where a user drags in a photo of a metal part and receives a STEP file — the industry-standard format for 3D models — in return. This is a workflow candidate because the process is the same for every upload, and you can write it down in advance:
-
-1. **Describe** — feed the image to CLD and ask for a precise description of the object: shape, features, proportions.
-2. **Model** — based on the description, ask CLD to write CadQuery code (a Python library for parametric CAD) that models the part.
+1. **Describe** — feed the image to CLD and ask it for a precise description of the object: its shape, features, and proportions.
+2. **Model** — based on that description, ask CLD to write CadQuery code (a Python library for parametric CAD) that models the part.
 3. **Render** — execute the code and produce a rendering of the resulting model.
-4. **Grade and fix** — ask CLD to compare the rendering against the original image. If there are discrepancies, send it back to step 2 with the critique; repeat until the rendering matches.
+4. **Grade and fix** — ask CLD to compare the rendering against the original image. If there are discrepancies, send it back to step 2 with the critique, and repeat until the rendering matches.
 
-Notice what your code owns: the order, the loop, the stopping condition. CLD owns the judgment inside each step — interpreting the photo, writing modeling code, assessing visual similarity. That division is the workflow style in miniature.
+Notice what your code owns here: the order, the loop, and the stopping condition. CLD owns the judgment inside each step — interpreting the photo, writing the modeling code, assessing visual similarity. That division of labor is the workflow style in miniature.
 
-## The evaluator-optimizer pattern
+## The Evaluator-Optimizer Pattern
 
-The CAD example instantiates a named pattern worth recognizing: **evaluator-optimizer**.
+Your CAD workflow is an example of a named pattern worth recognizing: **evaluator-optimizer**. Here is how it works:
 
-- A **producer** takes input and creates output (here, CLD modeling the part and rendering it).
-- A **grader** evaluates the output against criteria (here, CLD comparing rendering to photo — though graders can equally be code, tests, or a different model call with a rubric).
-- A **feedback loop** returns the grader's critique to the producer when the output falls short.
-- **Iteration** continues until the grader accepts, or until a budget of attempts runs out.
+- **Producer** — takes input and creates output. In your example, that is CLD using CadQuery to model the part and create a rendering.
+- **Grader** — evaluates the output against some criteria. Here CLD compares the rendering to the photo, though your grader could equally be code, a test suite, or a separate model call working from a rubric.
+- **Feedback loop** — if the grader does not accept the output, its feedback goes back to the producer for improvement.
+- **Iteration** — the cycle repeats until the grader accepts the output.
 
-The pattern shines whenever generating is easier than getting it right in one pass, but checking is comparatively reliable: code against tests, translations against source meaning, drafts against a style rubric, extractions against a schema. It is the same structure as the test-driven CLD Code workflow from Lesson 59, generalized: clear success criteria plus a feedback loop beats hoping for a perfect first attempt.
+Reach for this pattern whenever generating is easier than getting it right in one pass, but checking is comparatively reliable: code against tests, translations against source meaning, drafts against a style rubric, extractions against a schema. You have seen the same structure already in the test-driven CLD Code workflow from Lesson 59, generalized: clear success criteria plus a feedback loop beats hoping for a perfect first attempt.
 
-Two engineering details make or break it in practice. First, the grader's feedback must be *actionable* — "the flange is on the wrong side" drives a fix; "try harder" does not. Second, cap the iterations. A loop with no budget can spend unbounded time and money polishing, or oscillate between two flawed versions. Decide in advance what "good enough" and "give up gracefully" look like.
+Two engineering details will make or break it in your implementation. First, make your grader's feedback actionable — "the flange is on the wrong side" drives a fix, while "try harder" does not. Second, cap your iterations. A loop with no budget can spend unbounded time and money polishing, or oscillate between two flawed versions. Decide in advance what "good enough" and "give up gracefully" look like for your app.
 
-## Why learn named patterns
+## Why Learn Workflow Patterns
 
-Identifying a workflow pattern does not implement anything by itself — you still write the code. The value is that these patterns are repeatable recipes that have worked for many engineers. When you recognize "this is an evaluator-optimizer problem" or "this wants parallelization," you inherit a known structure, known failure modes, and a vocabulary for discussing the design. The next several lessons cover the core catalog: parallelization, chaining, routing, and then agents proper — their tools, environment inspection, and the final workflows-versus-agents decision.
+Identifying a workflow pattern does not implement anything for you by itself — you still have to write the actual code. The value is that these patterns give you a set of repeatable recipes that have worked well for other engineers. When you recognize "this is an evaluator-optimizer problem" or "this wants parallelization," you inherit a known structure, known failure modes, and a vocabulary for discussing your design.
+
+So consider the evaluator-optimizer for your own app, and keep learning the catalog. The next several lessons cover the core patterns: parallelization, chaining, and routing, and then agents proper — their tools, environment inspection, and the final workflows-versus-agents decision. These patterns have proven successful for many engineers, so they are worth understanding and applying to your own projects.
 
 ## Key takeaways
 

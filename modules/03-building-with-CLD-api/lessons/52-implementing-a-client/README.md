@@ -10,24 +10,35 @@
 - Test the client standalone before integrating it into the chatbot.
 - Trace the full loop from a user's document question to CLD's answer.
 
-## Two pieces: wrapper and session
+Now that your MCP server is working — you've verified it in the inspector — it's time for you to build the other side. The client is what lets your application talk to that server and reach everything it offers, so in this lesson you'll write the code your chatbot will use to list tools and run them.
 
-With the server verified in the inspector, this lesson builds the other side. The client code has two components with distinct jobs:
+## Understanding the Client Architecture
 
-- The **client session**, provided by the MCP Python SDK, is the actual connection to the server. It knows how to send protocol messages — list tools, call a tool, and later read resources and fetch prompts — over the chosen transport.
-- Your **MCP client class** is a thin wrapper you write around that session. Its purpose is ergonomics and lifecycle: it exposes simple methods your application can call, and it handles setup and cleanup of the underlying connection and server subprocess so the rest of your code never has to.
+As you heard in the setup lesson, in most real-world projects you'll implement an MCP client *or* an MCP server, not both: you write a client to consume servers that already exist, or a server for others to consume. You're building both here purely so you can see how the two sides work together — though the wrapper pattern you're about to write is exactly what a production client looks like.
 
-The cleanup point deserves emphasis. A session holds real resources — a subprocess, pipes, protocol state — that must be released when you are done. Wrapping it in a class used as an async context manager (`async with ... as client:`) guarantees that teardown happens even if something raises mid-conversation. This is the same reason you use context managers for files and network connections: resource management should be structural, not something every call site must remember.
+Your client code has two main components, each with a distinct job:
 
-As noted in the setup lesson, building both client and server is a teaching choice. In production you would typically write a client to consume existing servers, or a server for others to consume. The wrapper pattern, though, is exactly what a production client looks like.
+- **MCP Client** — a custom class you create to make using the session easier. It exposes simple methods your application can call, and it handles setup and cleanup of the underlying connection and server subprocess so the rest of your code never has to.
+- **Client Session** — the actual connection to the server, provided by the MCP Python SDK. It knows how to send protocol messages — list tools, call a tool, and later read resources and fetch prompts — over your chosen transport.
 
-## What the application needs from the client
+The cleanup point deserves your attention. A session holds real resources — a subprocess, pipes, protocol state — that have to be released when you're done with it. That's why you wrap it in your custom class and use that class as an async context manager (`async with ... as client:`): teardown then happens automatically, even if something raises mid-conversation. It's the same reason you use context managers for files and network connections — resource management should be structural, not something every call site has to remember.
 
-Recall the flow from the clients lesson: your chatbot needs precisely two capabilities from the MCP layer. Before calling CLD, it must **get the list of available tools** so it can offer them in the request. After CLD responds with a tool request, it must **execute that tool** and return the result. Everything else — conversation state, prompting, display — is application logic that does not involve the server. So the wrapper's first job is two methods.
+## How the Client Fits Into Our Application
 
-## Listing tools
+Remember the application flow from the clients lesson? Your CLI code needs exactly two things from the MCP server:
 
-`list_tools()` delegates to the session and unwraps the result:
+1. Get a list of available tools to send to CLD, before you make the request.
+2. Execute a tool when CLD requests one, after it responds.
+
+Everything else — conversation state, prompting, display — is application logic that doesn't involve the server. So your client will provide those two capabilities through simple method calls your application code can use, and that's the whole job for now.
+
+## Implementing the Core Methods
+
+You'll implement two methods on your client class: `list_tools()` and `call_tool()`. Both are thin delegations to the session, and both are `async` — protocol communication is I/O, and the SDK is built on asyncio, so these are coroutines your application awaits.
+
+### List Tools Method
+
+This method gets all the available tools from the server and unwraps the result for you:
 
 ```python
 async def list_tools(self) -> list[types.Tool]:
@@ -35,11 +46,11 @@ async def list_tools(self) -> list[types.Tool]:
     return result.tools
 ```
 
-The session sends the `ListToolsRequest` and returns a result object; your wrapper returns just the list of tool definitions. Those definitions carry the names, descriptions, and input schemas the server published — precisely what your application will pass along to CLD. Note the method is `async`: protocol communication is I/O, and the SDK is built on asyncio, so client methods are coroutines your application awaits.
+It's straightforward: you reach your session — the connection to the server — call its built-in `list_tools()`, and return just the list of tool definitions from the result. Those definitions carry the names, descriptions, and input schemas your server published, which is precisely what your application will pass along to CLD.
 
-## Calling a tool
+### Call Tool Method
 
-`call_tool()` takes the tool name and argument dictionary — which, in the real flow, come directly from CLD's tool-use request — and forwards them:
+This method executes a specific tool on the server:
 
 ```python
 async def call_tool(
@@ -48,11 +59,11 @@ async def call_tool(
     return await self.session().call_tool(tool_name, tool_input)
 ```
 
-The wrapper does no interpretation here. It does not validate that the tool exists or that the arguments are sensible; the server and its Pydantic validation own that, and errors come back as results CLD can react to. Keeping the wrapper this thin is deliberate: it is a transport adapter, not a policy layer. (If you later need logging, retries, or permission checks around tool execution, this method is the natural seam to add them — one place, applied uniformly to every call.)
+You pass the tool name and input parameters — which, in the real flow, come directly from CLD's tool-use request — straight through to the server and return whatever comes back. Notice that your wrapper does no interpretation here: it doesn't validate that the tool exists or that the arguments are sensible, because the server and its Pydantic validation own that, and errors return as results CLD can react to. Keeping the wrapper this thin is deliberate — it's a transport adapter, not a policy layer. If you later need logging, retries, or permission checks around tool execution, this method is the natural seam to add them: one place, applied uniformly to every call.
 
-## Test the client on its own first
+## Testing the Client
 
-Before wiring the client into the chatbot, exercise it directly. The client file includes a small test harness at the bottom; point it at one of your new methods and print the output:
+Before you wire the client into the chatbot, exercise it on its own. The client file includes a small testing harness at the bottom; point it at one of your new methods and print the result:
 
 ```python
 async with MCPClient(command="uv", args=["run", "mcp_server.py"]) as client:
@@ -61,19 +72,21 @@ async with MCPClient(command="uv", args=["run", "mcp_server.py"]) as client:
         print(tool.name, "-", tool.description)
 ```
 
-The constructor takes the command that launches the server — here, uv running `mcp_server.py` — which is the stdio transport in action: your client spawns the server as a subprocess and talks through its standard streams. Success looks like your two tool definitions printed back, `read_doc_contents` and `edit_document`, with their descriptions. That single test proves the subprocess launches, the protocol handshake completes, and discovery works — three failure modes eliminated before CLD enters the picture. It is the same isolate-then-compose discipline as the inspector lesson, applied to the client layer.
+The constructor takes the command that launches the server — here, uv running `mcp_server.py` — which is the stdio transport in action: your client spawns the server as a subprocess and talks through its standard streams. When you run this test, you should see your tool definitions printed back, `read_doc_contents` and `edit_document`, descriptions included. That single check proves three things at once: the subprocess launches, the protocol handshake completes, and discovery works — three failure modes eliminated before CLD enters the picture. It's the same isolate-then-compose discipline as the inspector lesson, applied to the client layer.
 
-## The complete loop in the chatbot
+## Putting It All Together
 
-Now integrate and run the main application. Ask about a document — for example, what `report.pdf` contains — and the full circuit from the clients lesson executes for real:
+Now that your client can list tools and call them, you can test the complete flow. Run your main application and ask CLD about a document — let's say, "What is the contents of the report.pdf document?" Here's the circuit you'll watch execute:
 
-1. Your code asks the client for the tool list.
-2. The tools go to CLD along with your question.
+1. Your code uses the client to get the available tools.
+2. Those tools go to CLD along with your question.
 3. CLD decides it needs the document and requests `read_doc_contents` with the right ID.
 4. Your code passes that request through the client's `call_tool()`; the server reads its in-memory store and returns the text.
-5. The result goes back to CLD, which answers using the actual document content — in the project's sample data, the report about the condenser tower.
+5. The result goes back to CLD, which answers using the actual document content — in the project's sample data, the report about the 20m condenser tower.
 
-Contrast this with the setup lesson, where the same question could only draw on the model's imagination. The answer is now grounded in data fetched through the protocol, and you can verify the grounding because you know what the document says. That before/after difference is the clearest possible confirmation that the integration works.
+Contrast that with the setup lesson, where the same question could only draw on the model's imagination. Your answer is now grounded in data fetched through the protocol, and you can verify the grounding because you know what the document says. That before/after difference is the clearest possible confirmation that your integration works.
+
+That's the client's role in one line: it acts as the bridge between your application logic and the MCP server, so you can reach server functionality without worrying about the underlying connection details. CLD decides, your app orchestrates, the client communicates, and the server executes.
 
 ## Key takeaways
 

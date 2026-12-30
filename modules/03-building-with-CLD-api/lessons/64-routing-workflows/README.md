@@ -13,37 +13,39 @@ By the end of this lesson you should be able to:
 - Implement the two-step routing flow: categorize, then process.
 - Judge when routing's benefit outweighs its overhead.
 
-## The problem with generic prompts
+Routing solves a problem you'll run into again and again in Al applications: different kinds of user requests need genuinely different handling. Rather than forcing everything through one generic prompt, you categorize each incoming request first and send it to a pipeline built for that kind of request.
 
-Routing solves a common application problem: different types of user requests need genuinely different handling, and a one-size-fits-all prompt serves all of them badly.
+## The Problem with Generic Prompts
 
-Take the social media tool from the previous lesson, generating video scripts from user-supplied topics. "Programming" and "surfing" are both valid topics, but they should produce very different content. Programming calls for educational material — clear explanations, precise definitions, a logical build. Surfing calls for entertainment — energy, visual appeal, excitement. A single generic prompt averages these into something mediocre at both: too dry for surfing, too loose for programming.
+Take the social media tool from the previous lesson, which turns a topic a user supplies into a video script. A user might type "programming" or "surfing," and although both are perfectly valid topics, you want very different videos out of them.
 
-The fix is not a longer prompt with conditional instructions for every case ("if the topic is technical, then...; if it is a sport, then..."). That recreates the long-prompt problem from Lesson 63 and gets worse with every category you add. The fix is to decide *which kind of request this is* first, then run a pipeline built for that kind.
+Programming calls for educational content: clear explanations, precise definitions, a logical build from idea to idea. Surfing calls for entertainment: energy, visual appeal, excitement. A single generic prompt averages those needs into something mediocre at both — too dry for surfing, too loose for programming.
 
-## Setting up categories
+You might be tempted to fix this with a longer prompt full of conditional instructions: if the topic is technical, do this; if it is a sport, do that. Resist that urge. You would be recreating the long-prompt problem from the last lesson, and it gets worse with every category you add. Decide *which kind of request you have* first, then run a pipeline designed for that kind.
 
-Step one is defining the categories your application actually needs. For the video tool, genres might be:
+## Setting Up Content Categories
 
-- **Entertainment** — high-energy, culturally current, trendy language.
-- **Educational** — clear, engaging explanations with relatable examples.
-- **Comedy** — sharp, unexpected observations with timing.
-- **Personal vlog** — authentic, intimate, conversational storytelling.
-- **Reviews** — decisive, experience-based, strengths and weaknesses.
-- **Storytelling** — immersive, vivid detail, emotional connection.
+Your first step is to define the categories your application actually needs. For the video tool, you might settle on genres like these:
 
-Each category gets its own specialized prompt template with a placeholder for the topic. The educational template, for instance, directs CLD to turn complex information into digestible insights using relatable examples and thought-provoking questions — instructions that would actively harm a comedy script, which is precisely why they live in separate templates instead of one shared prompt.
+- **Entertainment** — high-energy, culturally current content with trendy language
+- **Educational** — clear, engaging explanations built on relatable examples
+- **Comedy** — sharp, unexpected observations delivered with timing
+- **Personal vlog** — authentic, intimate, conversational storytelling
+- **Reviews** — decisive, experience-based takes covering strengths and weaknesses
+- **Storytelling** — immersive, vivid detail with an emotional connection
 
-Good categories are mutually exclusive enough that classification is reliable, and collectively cover the inputs you actually receive. Include a fallback path for inputs that fit nothing; forcing an ill-fitting category is worse than a decent generic pipeline.
+You then give each category its own specialized prompt template, with a placeholder where the topic goes. Your educational template, for instance, might tell CLD to turn complex information into digestible insights using relatable examples and thought-provoking questions. Those instructions would actively harm a comedy script — which is exactly why they belong in separate templates instead of one shared prompt.
 
-## How routing works in practice
+As you define your categories, aim for ones that are distinct enough for classification to be reliable and that together cover the inputs you actually receive. Build in a fallback path for anything that fits nothing; forcing an ill-fitting category on a request is worse than sending it down a decent generic pipeline.
 
-Routing is two steps:
+## How Routing Works in Practice
 
-1. **Categorization.** Send the user's input to CLD with the category list and ask which one it belongs to.
-2. **Specialized processing.** Use the returned category to select that pipeline's prompt template (and tools, model, or workflow) and generate the real output.
+Routing happens in two steps:
 
-For the topic "Python functions," the categorization call looks like:
+1. **Categorization** — You send the user's input to CLD along with your category list and ask which one it belongs to.
+2. **Specialized processing** — You use the category that comes back to pick that pipeline's prompt template (and its tools, model, or workflow) and generate the real output.
+
+Say a user enters "Python functions" as their topic. Your categorization call might look like this:
 
 ```text
 Categorize the topic of a video into one of the listed categories.
@@ -61,7 +63,7 @@ Reply with the category name only.
 </categories>
 ```
 
-CLD replies "Educational," and your code fills the educational template with the topic and makes the generation call. In code, the shape is a dispatch table:
+CLD replies "Educational," so you fill in your educational template with the topic and make the generation call. In code, the whole pattern is basically a dispatch table:
 
 ```python
 TEMPLATES = {
@@ -77,29 +79,29 @@ def generate_script(topic: str) -> str:
     return ask(template.format(topic=topic))
 ```
 
-Two robustness details matter. Constrain the router's output — "reply with the category name only," or better, structured output with an enum — so parsing is trivial and invalid categories are impossible or detectable. And validate the result in code with a sensible default, as above, rather than trusting free text blindly.
+Two robustness details are worth your attention. Constrain the router's output — ask for the category name only, or better, use structured output with an enum — so parsing stays trivial and invalid categories become impossible or at least detectable. And validate the result in your code with a sensible default, as above, rather than trusting free text blindly.
 
-## Architecture
+## Routing Workflow Architecture
 
-The pattern, generalized:
+Generalized, the pattern looks like this:
 
-- User input goes to a **router** first.
-- The router categorizes the request, typically with a small, fast CLD call.
-- The input is forwarded to **one** specific processing pipeline based on the category.
-- Each pipeline has its own workflow, prompts, or tools, optimized for its category.
+- User input goes to a **router** first
+- The router categorizes the request, typically with a small, fast CLD call
+- Based on the category, you forward the input to **one** specific processing pipeline
+- Each pipeline has its own workflow, prompts, or tools, optimized for its category
 
-The key insight is exclusivity: input goes to one specialized pipeline, not all of them. That is what distinguishes routing from parallelization (Lesson 62), where every branch runs. Because only one pipeline executes, each can be as specialized — and as expensive — as its category justifies, without paying for the others. Pipelines can also differ in model: cheap and fast for simple categories, larger models where quality demands it.
+The key insight is exclusivity: you send the input to one specialized pipeline, not to all of them. That is what separates routing from parallelization, where every branch runs. Because only one pipeline executes, you can make each one as specialized — and as expensive — as its category justifies, without paying for the others. Your pipelines can even use different models: a cheap, fast one for simple categories and a larger one where quality demands it.
 
-## When to use routing
+## When to Use Routing
 
-Routing pays off when:
+Routing pays off for you when:
 
-- Your application handles diverse request types needing different approaches.
-- Categories can be defined clearly enough to cover your use cases.
-- CLD can perform the categorization reliably (test this — it is a classification task, so the eval techniques from earlier in the course apply directly).
-- The quality gain from specialization outweighs the overhead of the extra routing call.
+- Your application handles diverse request types that need different approaches
+- You can define categories clearly enough to cover your use cases
+- CLD can perform the categorization reliably — test this, since it is a classification task and the evaluation techniques from earlier in the course apply directly
+- The quality gain from specialization outweighs the overhead of the extra routing call
 
-Classic fits: customer service bots (billing vs. technical vs. account questions), content generation tools, support triage, and any application where the right response depends heavily on what *type* of request arrived. If categories are fuzzy or constantly shifting, or if one prompt already handles everything well, routing adds a failure point without buying anything.
+You'll find classic fits in customer service bots (billing versus technical versus account questions), content generation tools, support triage, and any application where the right response depends heavily on what *type* of request arrived. If your categories are fuzzy or constantly shifting, or if one prompt already handles everything well, routing only adds a failure point without buying you anything.
 
 ## Key takeaways
 

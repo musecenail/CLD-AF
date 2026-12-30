@@ -13,30 +13,28 @@ By the end of this lesson you should be able to:
 - Argue for reasonably abstract, combinable tools over hyper-specialized ones, using CLD Code as the reference.
 - Design a small agent toolset and anticipate the reliability and cost trade-offs.
 
-## From sequences to goals
+Agents mark a shift away from the structured workflows you have been building. Workflows serve you well when you know the exact steps a task needs; agents shine when you don't. Instead of defining a rigid sequence, you give CLD a **goal** and a **set of tools**, then let it work out how to combine those tools to reach the objective.
 
-Workflows are perfect when you know the exact steps a task needs. Agents shine when you do not. Instead of defining a rigid sequence, you give CLD a **goal** and a **set of tools**, and let it figure out how to combine those tools to reach the objective.
+That flexibility is attractive when your application faces varied, unpredictable tasks. You build the agent once, check that it works reasonably well, and deploy it against a wide range of problems you never enumerated. The trade-off, which you'll explore in the final lesson, is that flexibility costs you reliability and money: an agent chooses its own path, so paths vary, and every decision is a model call. Your design skill lies in taking the flexibility where it pays and containing it where it doesn't.
 
-That flexibility is attractive for applications facing varied, unpredictable tasks: build the agent once, verify it works reasonably well, and deploy it against a wide range of problems you never enumerated. The trade-off, explored in the final lesson, is that flexibility costs reliability and money — an agent decides its own path, so paths vary, and every decision is a model call. The design skill is getting the flexibility where it pays and containing it where it does not.
+## How Tools Make the Agent
 
-## How tools make the agent
+An agent's real power comes from combining simple tools in ways you never explicitly programmed. Consider three modest datetime tools:
 
-An agent's power comes from combining simple tools in ways you did not explicitly program. Consider three modest datetime tools:
+- `get_current_datetime` — returns the current date and time
+- `add_duration_to_datetime` — adds a duration to a given date
+- `set_reminder` — creates a reminder for a specific time
 
-- `get_current_datetime` — returns the current date and time.
-- `add_duration_to_datetime` — adds a duration to a given date.
-- `set_reminder` — creates a reminder for a specific time.
+Individually, each one is trivial. Combined by CLD, they cover a surprising range of requests:
 
-Individually trivial. Combined by CLD, they cover a surprising range:
+- "What's the time?" → one call to `get_current_datetime`
+- "What day of the week is it in 11 days?" → `get_current_datetime`, then `add_duration_to_datetime` on the result
+- "Remind me about the gym next Wednesday" → all three in sequence: get now, compute the date, set the reminder
+- "When does my 90-day warranty expire?" → CLD recognizes it is missing a required input and **asks when you bought the item** before calculating
 
-- "What's the time?" → one call to `get_current_datetime`.
-- "What day of the week is it in 11 days?" → `get_current_datetime`, then `add_duration_to_datetime` with the result.
-- "Remind me about the gym next Wednesday" → all three in sequence: now, compute the date, set the reminder.
-- "When does my 90-day warranty expire?" → CLD recognizes it lacks a required input and **asks when you bought the item** before calculating.
+That last behavior deserves your attention. A workflow would need a branch you wrote for missing information; an agent with a goal and tools naturally treats "ask the user" as one of its available moves. Emergent behaviors like that — clarification, recovery, reordering — are what you are buying with agent flexibility.
 
-That last behavior deserves attention. A workflow would need a branch for missing information; an agent with a goal and tools naturally treats "ask the user" as one of its available moves. Emergent behaviors like this — clarification, recovery, reordering — are what you are buying with agent flexibility.
-
-A minimal toolset in code, using the tool-definition patterns from earlier in this course:
+Here is a minimal version of that toolset in code, using the tool-definition patterns from earlier in this course:
 
 ```python
 tools = [
@@ -75,11 +73,11 @@ tools = [
 ]
 ```
 
-Note the descriptions: they tell CLD *when* to reach for each tool, not just what it does. In an agent, tool descriptions are effectively the operating manual, and their quality bounds the agent's judgment.
+Notice how the descriptions tell CLD *when* to reach for each tool, not just what it does. In an agent, your tool descriptions are effectively the operating manual, and their quality bounds the agent's judgment.
 
-## Tools should be abstract
+## Tools Should Be Abstract
 
-The key design insight: provide **reasonably abstract** tools rather than hyper-specialized ones. CLD Code is the demonstration. Its toolset is generic primitives:
+The key insight for building effective agents is to provide **reasonably abstract** tools rather than hyper-specialized ones. CLD Code demonstrates this principle perfectly. Its toolset is made of generic primitives:
 
 - `bash` — run any command
 - `read` — read any file
@@ -88,22 +86,22 @@ The key design insight: provide **reasonably abstract** tools rather than hyper-
 - `glob` — find files by pattern
 - `grep` — search file contents
 
-It notably has no "refactor code" tool, no "install dependencies" tool, no "run tests" tool. CLD composes those outcomes from the primitives: refactoring is read + edit + bash to verify; installing dependencies is bash; running tests is bash. Because the tools are abstract, the agent handles countless scenarios its developers never explicitly planned for.
+It notably has no "refactor code" tool, no "install dependencies" tool, and no "run tests" tool. CLD composes those outcomes from the primitives instead: refactoring is read plus edit plus bash to verify, installing dependencies is bash, running tests is bash. Because the tools are abstract, the agent handles countless scenarios its developers never explicitly planned for.
 
-Hyper-specialized tools invert this. Each one covers exactly the case you imagined, the tool list bloats, CLD must choose among near-duplicates, and any task outside the enumeration fails. Specialization still has its place — a tool that enforces a business rule or wraps a dangerous operation safely is worth having — but the default should be a small set of composable primitives, with specialized tools added where they add safety or reliability rather than mere convenience.
+Hyper-specialized tools invert all of that. Each one covers exactly the case you imagined, your tool list bloats, CLD has to choose among near-duplicates, and any task outside your enumeration fails. Specialization still has its place — a tool that enforces a business rule or wraps a dangerous operation safely is worth having — but you should default to a small set of composable primitives and add specialized tools only where they buy you safety or reliability, not mere convenience.
 
-## Best practice: combinable tools
+## Best Practice: Combinable Tools
 
-Design toolsets whose members combine creatively. A social media video agent, extending the running example, might get:
+When you design an agent, give it tools that CLD can combine in creative ways. A social media video agent, extending the running example, might get:
 
 - `bash` — access to FFmpeg for video processing
 - `generate_image` — create images from prompts
 - `text_to_speech` — convert text to audio
 - `post_media` — upload content to social platforms
 
-From these four, CLD can run the straightforward pipeline — generate visuals, synthesize narration, assemble with FFmpeg, post — but also improvise interactions no workflow would contain: generate a sample image first, show it to the user, wait for approval, then proceed. It can adapt its approach to feedback mid-task. That responsiveness is what makes agents powerful for dynamic, user-facing applications, and it falls out of combinable tools plus a goal, with no additional code.
+From those four, CLD can run the straightforward pipeline — generate visuals, synthesize narration, assemble with FFmpeg, post — but it can also improvise interactions no workflow would contain: generate a sample image first, show it to you, wait for your approval, then proceed. It adapts its approach to your feedback mid-task. That responsiveness is what makes agents powerful for dynamic, user-facing applications, and it falls out of combinable tools plus a goal, with no additional code from you.
 
-When designing your own set, test combinability explicitly: list ten tasks, including a few you do not intend to support, and check whether the tools compose to cover them. Gaps reveal missing primitives; overlaps reveal tools to merge.
+When you design your own set, test combinability explicitly. List ten tasks, including a few you don't intend to support, and check whether your tools compose to cover them. Gaps reveal missing primitives; overlaps reveal tools you should merge.
 
 ## Key takeaways
 

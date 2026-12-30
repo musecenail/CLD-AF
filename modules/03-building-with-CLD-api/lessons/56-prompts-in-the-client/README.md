@@ -10,13 +10,11 @@
 - Use prompts from the CLI as slash commands, including argument selection.
 - Recap prompt design best practices from the client's perspective.
 
-## Completing the client
+Your server now publishes all three primitives — tools, resources, and the `format` prompt you defined in the last lesson — and your client wrapper already handles the first two. In this lesson you'll add the final pair of methods, so your CLI can discover the prompts a server offers and fetch one with its arguments filled in. As before, a prompt is a set of user and assistant messages your client can use directly, and it should be high quality, well tested, and relevant to what the server is for. The code you're about to write will feel familiar, and that consistency is deliberate: once you've implemented one primitive's client methods, the others follow the same shape.
 
-The server now exposes all three primitives — tools, resources, and the `format` prompt — and the client wrapper already handles tools and resources. This lesson adds the final pair of methods so the CLI can discover prompts and fetch them with arguments filled in. The pattern will feel familiar: thin async delegations to the session, unwrapping the result into the part the application needs. That consistency is itself a design feature of MCP; once you have implemented one primitive's client methods, the others follow the same shape.
+## Implementing List Prompts
 
-## Listing prompts
-
-Discovery comes first. `list_prompts()` asks the server what prompts it offers:
+Discovery comes first. Your `list_prompts` method asks the server what prompts it offers and hands back the list:
 
 ```python
 async def list_prompts(self) -> list[types.Prompt]:
@@ -24,11 +22,13 @@ async def list_prompts(self) -> list[types.Prompt]:
     return result.prompts
 ```
 
-Each returned prompt definition includes its name, description, and argument specifications — everything the CLI needs to render prompts as selectable commands and to know what inputs to collect for each. Just as the tool list is fetched before offering tools to CLD, the prompt list is fetched so the interface can present choices to the user. The difference is the audience: tool definitions are for the model, prompt definitions are for the human.
+That's the whole implementation — a thin async delegation to the session, unwrapping the result down to the part your application needs. Each prompt definition you get back carries its name, its description, and the specifications for its arguments. That's everything your CLI needs to present prompts as selectable commands and to know what inputs to collect for each one, without hard-coding knowledge of any particular prompt.
 
-## Getting a prompt with arguments
+Notice the parallel with tools, and the difference. You fetch the tool list so you can offer definitions to CLD; you fetch the prompt list so you can offer choices to the human. Same discovery pattern, different audience.
 
-When the user selects a prompt and supplies its arguments, `get_prompt()` retrieves the rendered messages:
+## Getting Individual Prompts
+
+Once a user has picked a prompt and supplied its arguments, your `get_prompt` method retrieves the rendered messages:
 
 ```python
 async def get_prompt(
@@ -38,34 +38,43 @@ async def get_prompt(
     return result.messages
 ```
 
-The `args` dictionary carries the parameter values — for the format prompt, something like `{"doc_id": "plan.md"}`. On the server side, those entries are passed as keyword arguments into the prompt function, which interpolates them into its template. What comes back is the finished list of messages, ready to feed into CLD as the opening of a conversation. The client does no templating of its own; rendering is the server's job, which keeps the prompt's wording under the server author's control even as clients multiply.
+What comes back is the finished list of messages, ready to feed into CLD as the opening of a conversation. Your client does no templating of its own — rendering happens on the server, which keeps the prompt's wording under the server author's control even as the number of clients grows.
 
-This argument mechanism is what makes prompts flexible rather than canned. The structure and expertise are fixed by the author; the specifics — which document, which target, which options — come from the user at invocation time. A prompt with no arguments is a fixed instruction set; a parameterized prompt is a small workflow with inputs, and the client's responsibility is simply to collect and forward them faithfully. Argument names must match what the server-side function expects, which is why the prompt definitions returned by `list_prompts()` include argument metadata: the client can build its input collection from the definition instead of hard-coding knowledge of each prompt.
+## How Prompt Arguments Work
 
-## Using prompts in the CLI
+The flexibility in this design comes from arguments. On the server side, your prompt function can accept parameters — your formatting prompt expects a `doc_id`:
 
-With both methods implemented, prompts surface in the chatbot as **slash commands**. Typing `/` lists the available prompts; selecting `format` prompts for its argument, with document IDs offered for completion. The interaction details in this project's CLI are worth noting because they are easy to trip over: highlight a prompt with the arrow keys, then press **space** — not Enter — to reveal its argument options; highlight an option before pressing Enter to send. Pressing Enter too early, before an option is chosen, crashes the app in the starter code. Small UX sharp edges like this are common in teaching projects; the important thing is the flow they enable:
+```python
+def format_document(doc_id: str):
+    # the doc_id is interpolated into the instructions
+```
 
-1. The user selects a prompt (`/format`).
-2. The CLI collects the required argument (which document).
-3. The client fetches the rendered messages from the server, arguments interpolated.
-4. Those messages go to CLD, which executes the workflow — reading and editing the document via tools — and returns the reformatted result.
+When your client calls `get_prompt`, the dictionary you pass should contain the keys that function expects — for `format`, something like `{"doc_id": "plan.md"}`. The server passes those entries into the prompt function as keyword arguments, and the function interpolates them into its template, so dynamic content lands inside otherwise fixed instructions.
 
-Watching the output is the verification step: a properly Markdown-structured document, produced without you having written any of the formatting instructions yourself, confirms the whole chain — discovery, argument passing, server-side rendering, and tool composition — works together.
+That split is what makes prompts flexible rather than canned. The structure and expertise are settled by the author; the specifics — which document, which target, which options — come from the user at invocation time. A prompt with no arguments is a fixed instruction set, while a parameterized prompt is a small workflow with inputs, and your client's responsibility is simply to collect those inputs and forward them faithfully. Because the argument names have to match what the server-side function expects, the argument metadata in the definitions from `list_prompts()` matters: your interface can build its input collection from the definition itself.
 
-## Prompt best practices, revisited
+## Testing Prompts in the CLI
 
-The lesson closes by restating the authoring guidance, now visible from the consuming side:
+With both methods in place, you can try prompts end to end in your command-line interface, where they surface as slash commands. Type `/` and the available prompts appear. Then mind the interaction details, because they're easy to trip over in this project's CLI: highlight a prompt with the arrow keys, then press **space** — not Enter — to reveal its argument options, such as the document IDs. Highlight an option before you press Enter to send; pressing Enter too early, before an option is chosen, crashes the app in the starter code. Small UX sharp edges like that are common in teaching projects — what matters is the flow they enable:
 
-- **Relevance:** prompts should serve the server's core purpose, because every one appears in every client's UI.
-- **Testing:** render prompts with varied arguments (inspector first, then the real client) before relying on them.
-- **Specificity:** clear, detailed instructions are the value over freehand user requests.
-- **Tool awareness:** prompts should be designed to work with the tools and resources the same server provides.
-- **Argument design:** think about what inputs users will naturally have, and name parameters so clients can present them intelligibly.
+1. You select a prompt, such as `/format`.
+2. The CLI asks for the required argument — which document to format.
+3. Your client fetches the rendered messages from the server, arguments already interpolated.
+4. Those messages go to CLD, which carries out the workflow, using tools to fetch or edit the document as needed, and returns the reformatted result.
 
-## Section wrap-up
+Watching that output is your verification step. A properly Markdown-structured document, produced without you having written any of the formatting instructions yourself, confirms the whole chain works together: discovery, argument passing, server-side rendering, and tool composition.
 
-This lesson completes the section's build. The document server exposes tools CLD can call, resources the application can inject, and a prompt users can invoke; the client wrapper provides symmetric methods for all three — `list_tools`/`call_tool`, `read_resource`, `list_prompts`/`get_prompt`. The recurring shape is the real lesson: MCP standardizes how capabilities are published and consumed, so each new server you connect to, and each new primitive you adopt, fits patterns you already know. A short quiz on the section follows in the course; the next section turns to Anthropic's own applications built on these ideas.
+## Prompt Best Practices
+
+The authoring guidance from the previous lesson is worth revisiting now that you can see it from the consuming side. When you create prompts for an MCP server:
+
+- **Keep them relevant to the server's purpose,** because every prompt you publish shows up in every client's interface.
+- **Test them thoroughly before deployment** — render them with varied arguments, in the inspector first and then through the real client, before you rely on them.
+- **Use clear, specific instructions,** since that precision is the entire value over a freehand user request.
+- **Design them to work with your available tools** — and resources — so a prompt orchestrates the server's other primitives instead of merely wording a request.
+- **Consider what arguments users will need to provide,** choosing inputs people naturally have and naming parameters so clients can present them intelligibly.
+
+Prompts bridge the gap between predefined functionality and dynamic user needs: they give CLD a structured starting point for a complex task while staying flexible through parameterization. That also completes this section's build. Your document server exposes tools CLD can call, resources your application can inject, and a prompt users can invoke, and your client wrapper offers symmetric methods for all three — `list_tools`/`call_tool`, `read_resource`, and now `list_prompts`/`get_prompt`. The recurring shape is the real lesson: MCP standardizes how capabilities are published and consumed, so each new server you connect to, and each new primitive you adopt, fits patterns you already know. A short quiz on the section follows in the course; the next section turns to Anthropic's own applications built on these ideas.
 
 ## Key takeaways
 

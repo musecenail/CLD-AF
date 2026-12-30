@@ -10,26 +10,38 @@
 - Build a document-formatting prompt that composes with the server's existing tools.
 - Test prompt generation in the inspector before wiring up the client.
 
-## The third primitive
+You've now seen two of MCP's three primitives: tools, which let CLD act, and resources, which let your application fetch data. In this lesson you'll add the third — prompts. A prompt lets your server publish instructions you've already worked out and tested, so clients can offer them to users instead of expecting everyone to write effective wording from scratch. Think of each one as a template that carries your expertise about a task your server exists to support.
 
-Tools let CLD act; resources let the application fetch data. **Prompts** complete the trio: they let the server publish pre-built, carefully crafted instructions that clients can offer to users. A prompt is essentially a tested template — a set of user and assistant messages, possibly parameterized — that encodes the server author's expertise about how to get good results for a task the server supports.
+## Why Use Prompts?
 
-The motivation is quality and consistency. A user who wants a document converted to Markdown might type a one-line request and get a serviceable result. But a prompt authored by the server's developers can do much better: it can specify the formatting rules, the structure to produce, how to handle tables and headings, which tools to use to apply the edit, and exactly what the final response should contain. Users *can* accomplish the task on their own; the prompt exists so they reliably get the best version of it without having to discover the magic wording themselves. Every consumer of the server benefits from the same tuned instructions, and improvements to the prompt propagate to all of them at once.
+Say you want a document reformatted as Markdown. A user could simply type a one-line request to convert `report.pdf`, and CLD would probably produce something serviceable. But compare that with instructions you've refined yourself: explicit rules for headings, lists, and tables, a defined workflow for applying the edit, and a clear statement of what the final reply should contain. The second version wins on both quality and consistency.
 
-## How prompts work
+That's the insight to hold onto. Users *can* get these tasks done unaided — a prompt isn't unlocking something impossible. What it does is spare them from having to discover the wording that works reliably. Every client that connects to your server offers the same tuned instructions, and when you improve them, the improvement reaches all of those clients at once.
 
-A prompt definition has three parts: a **name** (how clients and users refer to it, often surfaced as a slash command), a **description** (so users understand what it does), and a **function** that returns a list of messages. The function may accept parameters — supplied by the client at request time — and interpolate them into the template. When a client requests the prompt with arguments, the server runs the function and returns the finished messages, ready to send to CLD as the start of a conversation.
+## How Prompts Work
 
-Note the direction of control: prompts are **user-controlled**. Nothing runs until a user (through the client UI) explicitly selects one. That distinguishes them from tools, which the model invokes, and aligns them with resources, which the application fetches — prompts are the primitive for workflows a human deliberately kicks off.
+When you define a prompt, you're really defining a set of user and assistant messages. A client asks your server for the prompt, your server returns that list of messages, and the client can send them straight to CLD as the opening of a conversation.
 
-## Building a format prompt
+The pieces you'll put together look like this:
 
-The project's example is a `format` prompt that rewrites a document as well-structured Markdown. It needs the SDK's base message types:
+- You declare the prompt with the `@mcp.prompt()` decorator.
+- You give it a **name**, which is how clients and users refer to it — often surfaced as a slash command — and a **description**, so users can tell what it does before choosing it.
+- Your function returns the list of messages that make up the prompt, and it can accept parameters the client supplies at request time, interpolating them into the template before returning it.
+- The prompts you publish should earn their place: high quality, thoroughly tested, and tied to what your server is actually for.
+
+Pay attention to who is in control, too. A prompt is **user-controlled** — nothing happens until someone explicitly picks it in the client interface. That sets prompts apart from tools, which the model invokes on its own initiative, and puts them closer to resources, which your application fetches. Prompts are the primitive for workflows a person deliberately kicks off.
+
+## Building a Format Command
+
+Your example prompt, named `format`, rewrites a document as clean, structured Markdown. Start by importing the SDK's base message types:
 
 ```python
 from mcp.server.fastmcp.prompts import base
+```
 
+Then define the prompt function itself:
 
+```python
 @server.prompt(
     name="format",
     description="Rewrite a document's contents as clean, structured Markdown.",
@@ -49,28 +61,31 @@ def format_document(
     return [base.UserMessage(instructions)]
 ```
 
-Several design choices are packed into this small function:
+A few design choices are packed into this short function, and each one generalizes. First, the parameter is the only variable part: the document ID changes from one invocation to the next, while the formatting guidance, the workflow, and the output requirements stay fixed, tested text. That parameterization is what lets a single prompt serve every document on your server.
 
-- **The parameter is the variable part.** Only the document ID changes between invocations; everything else — the formatting guidance, the workflow, the output contract — is fixed, tested text. Parameterization is what makes one prompt serve every document.
-- **The prompt composes with tools.** It instructs CLD to apply the edit via the server's own `edit_document` tool. Prompts and tools from the same server are designed together: the prompt knows what capabilities exist and orchestrates them. (A fuller version might also direct CLD to read the document first via `read_doc_contents`.)
-- **The output contract is explicit.** "Reply with the final version only, without explaining your changes" removes ambiguity about what the user will see. Vague prompts produce rambling responses; specifying the deliverable is most of the craft.
-- **Messages, not strings.** Returning `list[base.Message]` — here a single `UserMessage` — means a prompt can also include assistant messages, for example to prime CLD with an example exchange. The client receives a conversation fragment it can send as-is.
+Second, notice that your prompt composes with your tools. It tells CLD to apply the rewrite through your server's own `edit_document` tool — and a fuller version might also point CLD at `read_doc_contents` to fetch the original first. Prompts and tools from the same server are meant to be designed together: the prompt knows which capabilities exist and orchestrates them.
 
-## Testing in the inspector
+Third, the output contract is explicit. Asking for the final version only, with no explanation of the changes, removes any ambiguity about what the user will see. Vague instructions produce rambling replies; specifying the deliverable is most of the craft.
 
-Before building client support, verify the prompt in the MCP Inspector's **Prompts** section. Select `format`, supply a document ID such as `outlook.pdf`, and fetch the prompt. The inspector displays the generated messages — you should see one user-role message with the ID interpolated into the instructions. This confirms the template renders correctly and the message structure is what you expect, isolated from any client or model behavior. Try a second ID to confirm interpolation is genuinely parameterized and not accidentally hard-coded.
+Finally, you return messages rather than a bare string — here, a list holding one `base.UserMessage`. That shape leaves room to include assistant messages as well, for instance to prime CLD with an example exchange, and it means the client receives a conversation fragment it can send as-is.
 
-## Writing prompts worth publishing
+## Testing Your Prompts
 
-The lesson's guidance on prompt quality generalizes well:
+Before you build any client support, verify your prompt in the MCP Inspector. Open its **Prompts** section, select `format`, and supply a document ID such as `outlook.pdf`. The inspector shows you the messages your server generates — you should see a single message with the user role, your instructions inside it, and the ID interpolated where it belongs.
 
-- **Stay central to the server's purpose.** A document server's prompts should be about documents; generic prompts add noise to every client's UI.
-- **Be detailed and specific.** The entire value proposition over a user's one-liner is precision — formatting rules, workflow steps, output shape.
-- **Test across inputs.** A prompt tuned on one document may misbehave on another; exercise it with varied parameters before shipping.
-- **Describe clearly.** The description is what users see when choosing; it should say what happens, not how it is implemented.
-- **Design with your tools and resources in mind.** Prompts that orchestrate the server's other primitives deliver workflows, not just wording.
+That check isolates the template from everything downstream: it confirms your variables land correctly and the message structure matches what you expect, before any client or model behavior enters the picture. Try a second ID while you're there, just to prove the interpolation is genuinely parameterized rather than accidentally hard-coded.
 
-A good test for whether a prompt earns its place: could a typical user, typing freehand, reliably get this result? If yes, the prompt adds little. If the result depends on expertise the server author has and users generally do not, the prompt is doing its job.
+## Best Practices
+
+When you create prompts for your own servers, keep these habits in mind:
+
+- **Stay central to your server's purpose.** A document server's prompts should be about documents; generic prompts just add noise to every client's interface.
+- **Be detailed and specific.** Your entire advantage over a user's one-liner is precision — formatting rules, workflow steps, output shape — so write instructions, not vague requests.
+- **Test across inputs.** A prompt tuned against one document may misbehave on another, so exercise it with varied parameters before you ship it.
+- **Describe clearly.** The description is what users read when choosing, so say what will happen, not how it's implemented.
+- **Design with your tools and resources in mind.** A prompt that orchestrates your server's other primitives delivers a workflow, not just wording.
+
+Here's a useful test for whether a prompt earns its place: could a typical user, typing freehand, reliably get this result? If so, your prompt adds little. If the result depends on expertise you have as the server's author and users generally don't, then the prompt is doing exactly its job.
 
 ## Key takeaways
 

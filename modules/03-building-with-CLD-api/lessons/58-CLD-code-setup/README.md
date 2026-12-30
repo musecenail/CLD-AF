@@ -13,33 +13,31 @@ By the end of this lesson you should be able to:
 - Know which platforms it runs on and what the non-terminal alternative is.
 - Explain why MCP server support matters for extending the tool.
 
-## What CLD Code is
+CLD Code puts a coding assistant inside your command line. You start it from your project's folder and work with CLD right where your files already are, instead of copying snippets into a separate chat window and pasting the answers back.
 
-CLD Code is a coding assistant that runs directly in your terminal, in the directory of the project you are working on. Instead of copying code into a chat window and pasting answers back, you talk to CLD where the code already lives, and it works on the real files.
+That placement changes what you can ask for. A chat window only knows what you paste into it. An assistant sitting in your terminal can look around for itself: it can search your repository to find where something is defined, read the code around it before suggesting a change, run your test suite to check its own work, and try again when a check fails. You still direct the conversation, but your unit of work shifts from asking a question to handing over a task in your project.
 
-That placement is the whole design. A chat assistant knows only what you paste; a terminal agent can explore. It can search the repository to find where something is defined, read the surrounding code before proposing a change, run the test suite to check its own work, and iterate when a check fails. The conversation is still there — you direct, it reports — but the unit of work shifts from "answer my question" to "accomplish this task in my project."
+## What CLD Code Can Do
 
-## The built-in toolset
+You get a broad set of built-in tools that cover your everyday development workflow:
 
-CLD Code ships with a comprehensive set of tools covering the development workflow:
+- **File operations** — search across your project, read files, and edit them. Search grounds CLD's answers in your actual codebase rather than in generic knowledge, and editing turns a suggestion into a change you can review as a diff.
+- **Terminal access** — run commands directly from the conversation: your tests, builds, linters, git, package managers, and your own scripts. This doubles as CLD's feedback mechanism, because an assistant that can run your tests can verify a fix instead of merely asserting that it works.
+- **Web access** — search documentation and fetch code examples, so you can get answers about a library's current API from the source instead of from memory.
+- **MCP server support** — connect Model Context Protocol servers to add tools beyond the built-ins. This is the extension point you met in the MCP section of this course: a server you built there, whether it wraps a document store, a database, or an internal API, can attach to CLD Code and offer its tools inside your session.
 
-- **File operations** — search across the project, read files, and edit them. Search is what lets it ground answers in your actual codebase rather than in generic knowledge; editing is what turns suggestions into changes you can review as a diff.
-- **Terminal access** — run commands directly from the conversation: tests, builds, linters, git, package managers, your own scripts. This is also its feedback mechanism. An agent that can run the tests can verify its own fix instead of asserting that the fix works.
-- **Web access** — search documentation and fetch code examples, so questions about a library's current API can be answered from the source rather than from memory.
-- **MCP server support** — connect Model Context Protocol servers to add tools beyond the built-ins. This is the extension point you already know from the MCP section of this course: any server you built there — a document store, a database wrapper, an internal API — can be attached to CLD Code, and its tools become available in the session.
+Pay special attention to that last item, because it changes what the tool is. Out of the box, CLD Code understands your files, your terminal, and the web. Once you connect MCP servers, it can also understand your systems: your issue tracker, your database schema, your deployment pipeline, your design files. Lesson 60 shows enhancements of exactly this kind. Keep the pattern in mind for when you design agents of your own — a capable general agent plus pluggable, specialized tools beats a monolith with every integration baked in.
 
-The MCP integration deserves emphasis because it changes what the tool *is*. Out of the box, CLD Code knows about files, terminals, and the web. With MCP servers connected, it can know about *your* systems: your issue tracker, your database schema, your deployment pipeline, your design files. Lesson 60 of this module shows enhancements of exactly this kind. When you later design agents of your own, remember this pattern — a capable general agent plus pluggable, specialized tools beats a monolith with every integration baked in.
-
-CLD Code runs on macOS, Windows (natively or inside WSL), and Linux, so the development environment you already have is almost certainly supported.
+You can run CLD Code on macOS, on Windows either natively or inside WSL, and on Linux, so the environment you already develop in is almost certainly covered.
 
 ## Installation
 
-Setup is deliberately short — two steps:
+Getting set up takes just two steps:
 
-1. **Install CLD Code** following step 1 of the official CLD Code quickstart (linked from the lesson; the exact install command depends on your platform and is maintained there, so always take it from the quickstart rather than from notes like these).
-2. **Start it and log in** by running `CLD` in your terminal. On first launch it prompts you to sign in to your Anthropic account, which connects the CLI to your plan.
+1. **Install CLD Code** by following step 1 of the official CLD Code quickstart, linked from the lesson. Take the exact install command from there rather than from notes like these, because it depends on your platform and is maintained in the quickstart.
+2. **Start it and log in** by running `CLD` in your terminal. The first time you launch it, you will be prompted to sign in to your Anthropic account, which connects the CLI to your plan.
 
-A typical first session looks like:
+Your first session will look something like this:
 
 ```bash
 # from the root of a project you want to work on
@@ -47,24 +45,20 @@ cd ~/projects/my-app
 CLD
 ```
 
-Then ask for something small and verifiable to confirm everything works — for example, ask it to explain the project structure, or to fix lint errors (the suggestion the welcome screen itself offers). Starting with a read-only question is a good smoke test: it exercises search and reading without changing anything, and the quality of the answer tells you immediately whether it is seeing your real codebase.
+Once you are in, ask for something small that you can verify, just to confirm everything works. Ask CLD to explain your project structure, or to fix lint errors — the suggestion the welcome screen itself offers you. A read-only question makes a good smoke test: it exercises search and reading without changing anything, and the quality of the answer tells you right away whether CLD is seeing your real codebase.
 
-If you hit trouble, the full setup guide in Anthropic's documentation covers platform-specific details, authentication options, and troubleshooting in more depth than this lesson does.
+If you run into trouble, turn to the full setup guide in Anthropic's documentation. It covers platform-specific details, authentication options, and troubleshooting in more depth than this lesson does.
 
-## Using CLD Code without a terminal
-
-The terminal is not the only entry point. The CLD desktop app includes CLD Code in its Code tab, available on Pro, Max, Ultra, Team, and Enterprise plans. That is a reasonable way to use it day to day if you prefer a graphical interface.
-
-For this course, though, install the terminal version: the following lessons drive CLD Code with the `CLD` command, and the MCP enhancement lesson configures servers from the command line. Following along in the same interface the lessons use will save you translation effort.
-
-## Setup checklist
-
-Before moving on, confirm:
+Before you move on, check yourself against this list:
 
 - [ ] `CLD` launches from a project directory without error.
 - [ ] You are signed in to your Anthropic account.
 - [ ] A read-only question about your project returns an answer grounded in your files.
 - [ ] You know where the quickstart and full setup guide live for platform-specific questions.
+
+You do not have to use a terminal, either. The CLD desktop app includes CLD Code in its Code tab, available on Pro, Max, Ultra, Team, and Enterprise plans, and that is a reasonable way to use it day to day if you prefer a graphical interface. For this course, though, install the terminal version: the lessons that follow drive CLD Code with the `CLD` command, and the MCP enhancement lesson configures servers from the command line. Working in the same interface the lessons use will save you translation effort.
+
+Once you finish, you have CLD available directly in your terminal, ready to help with whatever coding project or task you bring to it.
 
 ## Key takeaways
 

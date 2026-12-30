@@ -12,59 +12,63 @@ By the end of this lesson you should be able to:
 - List the benefits and downsides of each approach.
 - Apply the default recommendation — workflows where possible, agents only when required — to real design decisions, including hybrids.
 
-## The choice
+When you build Al-powered applications, you'll repeatedly face an architectural choice: **workflow** or **agent**? Each approach has distinct advantages and trade-offs that suit it to different scenarios. This closing lesson distills the tension you have been seeing from both sides — the workflow patterns of the earlier lessons in this section and the agent principles of the two lessons just before this one.
 
-Building Al-powered applications repeatedly forces an architectural decision: **workflow** or **agent**? This closing lesson of the course distills the trade-off you have been seeing from both sides — the workflow patterns of Lessons 61–64 and the agent principles of Lessons 65–66.
+## What Are Workflows?
 
-## What workflows are
+A workflow is a predefined series of calls to CLD designed to solve a known problem or set of problems. You reach for one when you can picture the flow of steps ahead of time — when you know the exact sequence needed to complete the task.
 
-A workflow is a predefined series of calls to CLD designed to solve a known problem or set of problems. You use one when you can picture the flow of steps ahead of time — when the exact sequence needed to complete the task is knowable in advance. Structurally, a workflow breaks a big task into much smaller, more specific sub-tasks, each focused on a single area, which lets CLD work precisely at every step. Parallelization, chaining, routing, and evaluator-optimizer are all workflow shapes: your code owns the control flow.
+Think of a workflow as breaking a big task down into much smaller, more specific sub-tasks. Each step focuses on a single area, which lets CLD work precisely at every stage. Parallelization, chaining, routing, and evaluator-optimizer are all workflow shapes: your code owns the control flow.
 
-## What agents are
+## What Are Agents?
 
-With an agent, CLD receives a set of basic, combinable tools and a goal, and formulates its own plan for using those tools to complete the task. You do not know exactly what tasks will be provided, so the system must be adaptive. Agents combine tools in unexpected ways, handle novel situations, inspect their environment, and ask the user for input when they need it. CLD owns the control flow; you own the goal, the tools, and the guardrails.
+With an agent, CLD gets a set of basic, combinable tools and a goal, and it formulates its own plan for using those tools to complete the task. You don't know exactly what tasks will be provided, so your system needs to be adaptive.
 
-## Benefits of workflows
+Agents combine tools in unexpected ways, handle novel situations, inspect their environment, and ask you for input when they need it. CLD owns the control flow; you own the goal, the tools, and the guardrails.
 
-- **Accuracy through focus.** CLD concentrates on one sub-task at a time, which generally produces higher-quality results per step.
-- **Evaluability.** Because every step is known, each can be tested and measured with the prompt-evaluation techniques from earlier in this course. You can find exactly which step regressed.
-- **Predictability.** Execution is reliable and repeatable; cost and latency are bounded by the design.
-- **Fit for well-defined problems.** When the problem is specific and stable, a workflow is simply the right tool.
+## Benefits of Workflows
 
-## Benefits of agents
+- **Accuracy through focus.** CLD concentrates on one sub-task at a time, which generally gives you higher-quality results per step.
+- **Evaluability.** Because you know each exact step, you can test and measure every one with the prompt-evaluation techniques from earlier in this course, and find exactly which step regressed.
+- **Predictability.** Execution is reliable and repeatable, and your cost and latency are bounded by the design.
+- **Fit for well-defined problems.** When your problem is specific and stable, a workflow is simply the right tool.
 
-- **Flexible user experience.** Users can ask for things in their own words, including things you never anticipated.
-- **Flexible task completion.** Tools combine in unplanned ways to cover a wide variety of tasks from one system.
-- **Novelty handling.** Situations not anticipated during development can still be addressed, because the plan is formed at runtime.
-- **Interactive clarification.** The agent can ask users for additional input when a request is underspecified, instead of failing or guessing.
+## Benefits of Agents
 
-## Downsides of workflows
+- **Flexible user experience.** Your users can ask for things in their own words, including things you never anticipated.
+- **Flexible task completion.** Tools combine in unplanned ways, so one system covers a wide variety of tasks.
+- **Novelty handling.** Situations you didn't anticipate during development can still be addressed, because the plan is formed at runtime.
+- **Interactive clarification.** The agent can ask your users for additional input when a request is underspecified, instead of failing or guessing.
 
-- **Inflexibility.** A workflow solves the specific task types it was built for and nothing else; new request types need new flows.
-- **Constrained experience.** You must know the exact inputs to the flow, which pushes structure onto the user or the calling system.
-- **Upfront design cost.** Someone has to do the planning and decomposition work before anything runs.
+## Downsides of Workflows
 
-## Downsides of agents
+- **Inflexibility.** A workflow solves the specific task types you built it for and nothing else; new request types need new flows from you.
+- **Constrained experience.** You need to know the exact inputs to the flow, which pushes structure onto your user or the calling system.
+- **Upfront design cost.** Someone — you — has to do the planning and decomposition work before anything runs.
 
-- **Lower completion rates.** Compared with a workflow for the same well-defined task, an agent succeeds less often — every self-chosen step is a chance to wander.
-- **Harder instrumentation and evaluation.** You often do not know what sequence of steps the agent will execute, so testing means evaluating outcomes over many runs rather than asserting step behavior.
-- **Unpredictability.** Behavior, latency, and cost vary run to run, which complicates capacity planning and user expectations.
+## Downsides of Agents
 
-## When to use each
+- **Lower completion rates.** Compared with a workflow for the same well-defined task, an agent succeeds less often, because every self-chosen step is a chance to wander.
+- **Harder instrumentation and evaluation.** You often don't know what sequence of steps the agent will execute, so testing means evaluating outcomes over many runs rather than asserting step behavior.
+- **Unpredictability.** Behavior, latency, and cost vary from run to run, which complicates your capacity planning and your users' expectations.
 
-Your primary goal as an engineer is to solve problems reliably. Users do not care that you built a fancy agent; they want a product that works consistently. Hence the course's general recommendation:
+## When to Use Each Approach
+
+Your primary goal as an engineer is to solve problems reliably. Your users probably don't care that you built a fancy agent; they want a product that works consistently.
+
+So follow the general recommendation:
 
 > **Implement workflows where possible, and resort to agents only when they are truly required.**
 
-Workflows provide the reliability and predictability most production applications need. Agents earn their place when requirements genuinely cannot be predetermined — unpredictable, varied user requests that demand creative problem-solving.
+Workflows give you the reliability and predictability most production applications need. Agents earn their place when your requirements genuinely can't be predetermined — unpredictable, varied user requests that demand creative problem-solving. Consider workflows when you have well-defined processes, and agents when you need to handle requests you can't enumerate in advance.
 
-In practice, the strongest architectures are often hybrids, and you now have the vocabulary to design them deliberately:
+In practice, the strongest architectures you'll build are often hybrids, and you now have the vocabulary to design them deliberately:
 
-- A **workflow with an agent step**: fixed pipeline, but one stage (say, research) is delegated to an agent with search tools because its path cannot be predetermined.
-- An **agent inside workflow guardrails**: open-ended task handling, but deterministic checks — validation, approval gates, budget caps — enforced by code around the loop.
-- **Routing between the two**: classify the request (Lesson 64); known types go to workflows, everything else falls through to an agent.
+- A **workflow with an agent step**: a fixed pipeline, but one stage — say, research — is delegated to an agent with search tools because its path can't be predetermined.
+- An **agent inside workflow guardrails**: open-ended task handling, but with deterministic checks — validation, approval gates, budget caps — enforced by your code around the loop.
+- **Routing between the two**: classify the request first; known types go to workflows, and everything else falls through to an agent.
 
-Start from the workflow end. Add agent flexibility only at the points where unpredictability is real, and surround those points with environment inspection (Lesson 66) and combinable, abstract tools (Lesson 65). That progression — from single calls, through tools and retrieval and MCP, to workflows and finally agents — is the arc of this entire course, and the judgment to choose the least autonomous architecture that solves the problem is its main lesson.
+Start from the workflow end. Add agent flexibility only at the points where unpredictability is real, and surround those points with environment inspection and combinable, abstract tools. That progression — from single calls, through tools and retrieval and MCP, to workflows and finally agents — is the arc of this entire course, and the judgment to choose the least autonomous architecture that solves your problem is its main lesson.
 
 ## Key takeaways
 

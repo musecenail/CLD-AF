@@ -13,81 +13,91 @@ By the end of this lesson you should be able to:
 - Run the test-driven variant of that workflow and explain why it produces more robust code.
 - Use the supporting commands (`/clear`, `/memory`) and delegate routine development tasks.
 
-## Setup for this lesson
+Download `app_starter.zip` from the lesson's Downloads section and unzip it into a fresh folder. Install `uv` if needed, follow the project's `README.md` setup steps, and start CLD Code there. Everything below assumes that session is running.
 
-The lesson provides a starter project (`app_starter.zip`) in its Downloads section. Unzip it into a fresh folder, install `uv` if you do not have it, follow the setup steps in the project's own `README.md`, and start CLD Code in the project folder. Everything below assumes that session is running.
+Do not think of CLD Code as only a code generator. You can work with it through every project phase — discovering, designing, building, deploying, and supporting and scaling afterward. Picture another engineer on your team: fast, tireless, and familiar with your codebase once shown it, but best with clear direction and review. This lesson is about giving that engineer good context and process.
 
-## A partner across the whole project lifecycle
+## The /init Command
 
-CLD Code is not only a code generator. It is designed to work alongside you through every phase of a software project — discovering what exists, designing an approach, building it, deploying it, and supporting it afterward. The mental model that works best is *another engineer on the team*: one who is fast and tireless, knows the codebase once shown it, but works best with clear direction and review. Everything in this lesson is about giving that engineer good context and a good process.
+When you begin working on a project, the first thing you should do is run `/init`. CLD scans your codebase — its structure, dependencies, coding style, and architecture — and writes what it learns into a file called `CLD.md`. That file is included automatically as context in your future conversations, so CLD starts every session already knowing your build commands, conventions, and patterns instead of rediscovering them.
 
-## The `/init` command and `CLD.md`
+You can steer the scan, too. Add directions when you run `/init` to point CLD at areas you especially want documented. The file it generates will typically capture how you build and test the project, your coding guidelines, and the project-specific patterns CLD should follow.
 
-The first thing to do in a new project is run `/init`. CLD scans the codebase — structure, dependencies, coding style, architecture — and writes what it learns into a file called `CLD.md`. That file is then included automatically as context in future conversations, so CLD starts every session already knowing the project's build commands, conventions, and patterns instead of rediscovering them.
+You can keep `CLD.md` files at several scopes:
 
-You can steer the scan by adding directions when you run it, pointing CLD at areas you especially want documented. The generated file typically captures how to build and test the project, coding guidelines, and project-specific patterns to follow.
-
-`CLD.md` exists at several scopes:
-
-- **Project** — checked into the repository and shared by everyone working on it. This is where team conventions belong.
+- **Project** — checked into the repository and shared by everyone working on it. Put your team conventions here.
 - **Local** — your personal notes for this project, not checked into git.
-- **User** — applies across all of your projects; your standing preferences as a developer.
+- **User** — applies across all of your projects, holding your standing preferences as a developer.
 
-Maintaining the file is conversational: ask CLD to record a rule ("add 'always use descriptive variable names' to CLD.md"), or run `/memory` to open the files and edit them yourself. Treat `CLD.md` as living documentation. Every time you correct CLD on the same point twice, that correction probably belongs in the file — it is the cheapest way to make the next session smarter than the last.
+You maintain the file conversationally: ask CLD to add "always use descriptive variable names" to `CLD.md`, or run `/memory` and edit it yourself. Treat it as living documentation — if you correct CLD on the same point twice, that correction belongs in the file. It is your cheapest way to make the next session smarter.
 
-## The core workflow: context, plan, implement
+## Common Workflows
 
-CLD Code multiplies the effort you put into structuring the work. The most effective general workflow has three steps:
+CLD works best for you when you treat it as an effort multiplier. The more context and structure you provide, the better the results you get back. Here is the most effective general workflow, in three steps.
 
-### Step 1: Feed context
+### Step 1: Feed Context into CLD
 
-Before asking for anything new, point CLD at the existing files most relevant to the feature and have it read and analyze them. This gives it your coding patterns, naming conventions, error-handling style, and the existing functionality it should build on rather than duplicate. Skipping this step is the most common cause of code that is correct in isolation but foreign to your project.
+Before you ask CLD to build anything new, identify the files in your codebase that are most relevant to the feature and ask CLD to read and analyze them first. That gives CLD your coding patterns, naming conventions, and error-handling style, plus the existing functionality it should build on rather than duplicate. If you skip this step, you will often get code that is correct in isolation but foreign to your project — the most common failure mode in this workflow.
 
-### Step 2: Plan before code
+### Step 2: Tell CLD to Plan a Solution
 
-Ask CLD to think through the problem and produce a plan — and explicitly tell it not to write code yet. Reviewing a plan is cheap; reviewing a wrong implementation is not. The plan surfaces misunderstandings while they are still sentences: wrong file, wrong abstraction, missing edge case. Correct the plan, and the implementation that follows inherits the corrections.
+Next, ask CLD to think through the problem and produce a plan, and tell it explicitly not to write any code yet. Reviewing a plan costs you very little; reviewing a wrong implementation costs you a lot. The plan surfaces misunderstandings while they are still sentences — the wrong file, the wrong abstraction, a missing edge case. Correct the plan now, and the implementation that follows inherits your corrections.
 
-### Step 3: Implement
+### Step 3: Ask CLD to Implement the Solution
 
-With context loaded and a plan agreed, ask CLD to implement. It writes the code, updates the necessary files, and — because it has terminal access — can run the test suite to verify its own work before reporting back.
+Once you have context loaded and a plan you agree with, ask CLD to implement it. CLD writes the code, updates the files that need updating, and — because it has terminal access — can run your test suite to verify its own work before reporting back to you.
 
-## The test-driven variant
+## Test-Driven Development Workflow
 
-For features where correctness really matters, add tests to the loop:
+When correctness really matters, you can get even better results by adding tests to the loop:
 
-1. **Feed context** — same as before, show CLD the relevant files.
-2. **Brainstorm test cases** — ask what tests would validate the new feature, including edge cases and failure modes.
-3. **Implement the tests** — pick the most relevant cases and have CLD write them.
-4. **Implement until green** — CLD writes the feature code and iterates against the tests until they pass.
+1. **Feed context into CLD** — just as before, show CLD the relevant files.
+2. **Ask CLD to think of test cases** — have CLD brainstorm what tests would validate your new feature, including edge cases and failure modes.
+3. **Ask CLD to implement those tests** — pick the most relevant cases and have CLD write them.
+4. **Ask CLD to write code that passes the tests** — CLD implements the feature and iterates against the tests until they all pass.
 
-This works better because it gives CLD *clear, checkable success criteria*. "Build the feature" leaves done-ness to judgment; "make these tests pass" is a target the agent can measure itself against on every iteration — the same reason environment feedback matters for agents generally, a theme the final section of this course returns to.
+You get more robust code this way because you give CLD clear, checkable success criteria. "Build the feature" leaves done-ness to judgment; "make these tests pass" gives the agent a target it can measure itself against on every iteration. That is the same reason environment feedback matters for agents generally, a theme the final section of this course returns to.
 
-## A practical example
+## Practical Example
 
-Suppose the starter project has an MCP server with existing tools, and you want to add a tool that converts a document on disk to markdown. The workflow in action:
+Here is how the workflow looks in practice. Say you want to add a document conversion tool to the starter project, which already has an MCP server with existing tools:
 
 ```text
-> Read the existing tool modules so you understand how tools are
-  structured and registered in this project.
+// First, point CLD at the code it should imitate
+> Read the math.py and document.py files so you understand how
+  tools are structured and registered in this project.
 
-> Plan (don't implement yet) a new tool that takes a file path,
-  validates the file exists, detects its type from the extension,
-  reads it, reuses the existing binary-to-markdown conversion helper,
-  and returns markdown. Include documentation, MCP registration,
-  and tests in the plan.
+// Then ask for a plan, not an implementation
+> Plan (don't implement yet) a document_path_to_markdown tool that:
+  1. Creates a function that takes a file path, validates the file
+     exists, determines its type from the extension, reads the binary
+     data, reuses the existing binary_document_to_markdown helper,
+     and returns a markdown string
+  2. Adds appropriate documentation
+  3. Registers the tool with the MCP server
+  4. Adds tests
 
-> Implement the plan.
+// Finally, give the go-ahead
+> Implement the plan
 ```
 
-CLD creates the function, wires it into the server, writes tests, and runs them — and because step 1 loaded your patterns and step 2 fixed the design, the result looks like it belongs in the project.
+CLD then creates the function, wires it into the server, writes tests, and runs them. Because step 1 loaded your patterns and step 2 fixed the design, the result belongs in your project.
 
-## Additional commands and routine work
+## Additional Commands
 
-- `/clear` — clears conversation history and frees up context. Use it when switching tasks so stale context stops influencing (and costing) the new one.
-- `/init` — scans the codebase and creates `CLD.md`.
-- `/memory` — opens your `CLD.md` files for editing.
+You have a few more commands worth knowing:
 
-Beyond feature work, delegate the routine: staging and committing changes, running tests, managing dependencies. Every context switch you avoid is attention you keep for the actual problem.
+- `/clear` — clears your conversation history and frees up context. Reach for it when you switch tasks, so stale context stops influencing — and costing — the new one.
+- `/init` — scans your codebase and creates your `CLD.md` documentation.
+- `/memory` — opens your `CLD.md` files so you can edit them.
+
+You can also hand CLD the routine work: staging and committing your changes to git, running your tests, managing your dependencies. Instead of switching between your editor and your terminal, let CLD handle those tasks while you keep your attention on the bigger picture. Every context switch you avoid is attention you keep for the actual problem.
+
+Remember the key idea: CLD Code is designed to be your collaborative partner, not just a code generator. The more context and structure you provide, the more effectively CLD can help you build and maintain your projects.
+
+## Downloads
+
+- **Starter project (`app_starter.zip`)** — the Python project for this lesson, available from the Downloads section of the lesson itself.
 
 ## Key takeaways
 

@@ -13,44 +13,50 @@ By the end of this lesson you should be able to:
 - Apply the generate-then-revise chain to constraint-heavy writing.
 - Recognize when a task should be chained rather than parallelized or prompted once.
 
-## What chaining is
+Chaining can look almost too obvious to bother naming, yet you'll reach for it constantly — especially for complex jobs, or long prompts CLD handles inconsistently.
 
-A chaining workflow breaks a large, complex task into smaller **sequential** sub-tasks. Instead of asking CLD to do everything at once, you split the work into focused steps where each step's output becomes the next step's input. It sounds obvious — and it is one of the most useful patterns in this course, especially for complex tasks and long prompts that CLD handles inconsistently in a single pass.
+## What is Workflow Chaining?
 
-Consider a social media marketing tool that creates and posts short videos automatically. As one massive prompt, it is hopeless. As a chain, each step is tractable:
+You take a large task and cut it into smaller steps that run one after another. Rather than asking CLD to handle the whole thing in a single pass, you give it one focused piece at a time, and each step builds on what came before it.
 
-1. Find related trending topics.
-2. Select the most interesting topic (CLD).
-3. Research the topic (CLD).
-4. Write a short-form video script (CLD).
-5. Generate the video with an Al avatar and text-to-speech.
-6. Post the video to social media.
+Picture a tool you are building to create short social videos and post them for you. One enormous prompt covering the whole pipeline would be hopeless. Split it up and every step becomes manageable:
 
-Notice that not every step is an LLM call. Steps 1, 5, and 6 are ordinary software — APIs, media generation, posting. Chaining gives you natural seams to insert **non-LLM processing between model calls**: validation, formatting, database writes, human approval, anything deterministic. That interleaving is a large part of the pattern's value in real systems.
+- Find trending topics related to your niche
+- Pick the most interesting one (CLD)
+- Research that topic (CLD)
+- Draft a short-form video script (CLD)
+- Produce the video with an Al avatar and text-to-speech
+- Publish it to social media
 
-## Why not one big prompt?
+Notice that you are not calling the model at every step. Finding trends, rendering media, and posting are ordinary software work. That is part of what makes chaining so practical in real systems: between model calls you have natural places to slot in validation, formatting, database writes, or a human approval check — anything deterministic that you would rather not leave to the model.
 
-Focus. Given one specific task, CLD concentrates on doing that task well instead of juggling many requirements at once. The advantages compound:
+## Why Chain Instead of One Big Prompt?
 
-- Large tasks split into smaller, non-parallelizable sub-tasks, each individually promptable and testable.
-- Deterministic processing can run between steps — check the output, transform it, reject it and retry — before it contaminates downstream steps.
-- CLD stays focused on one aspect of the overall task at a time, which is where its reliability is highest.
+You might ask why you shouldn't simply merge the CLD steps into a single request. The answer is focus. Hand CLD one job and it can concentrate on that job; hand it five at once and it has to divide its attention among competing requirements.
 
-The contrast with the previous lesson is the dependency structure. Parallelization splits work that is *independent*. Chaining splits work that is *dependent* — each step needs the previous result. Most real pipelines are chains with occasional parallel fan-outs inside a step.
+Chaining buys you a few things at once:
 
-## The long prompt problem
+- You break a large task into smaller sub-tasks that cannot be parallelized because each depends on the last
+- You can run non-LLM processing between steps — check an output, transform it, or reject it and retry before it poisons everything downstream
+- CLD stays focused on one aspect of the task at a time, which is where you get its most reliable work
 
-Chaining earns its keep most visibly with constraint-heavy generation. Suppose you ask CLD for a technical article with rules: never mention it was written by an Al, no emojis, no clichéd or overly casual language, professional technical tone throughout. The constraints are stated clearly — and the result may still violate several of them, arriving decorated with emojis and cheerfully introducing itself as your friendly Al assistant.
+Keep the contrast with parallelization in mind as you design. You parallelize work that is *independent*; you chain work that is *dependent*. Most real pipelines you build will be chains, with an occasional parallel fan-out tucked inside one step.
 
-This is not disobedience; it is attention economics. In one pass, CLD is simultaneously planning content, writing prose, and policing a list of negative constraints. Something gets dropped, and it is usually a constraint, because violating one does not derail the text the way losing the topic would.
+## The Long Prompt Problem
 
-## The chaining solution: generate, then revise
+You'll see the value of chaining most clearly when you ask for writing under a pile of constraints. Say you want a technical article and you spell out the rules: never reveal that an Al wrote it, use no emojis, avoid clichéd or overly casual phrasing, and keep a professional technical tone throughout.
 
-Split creation from compliance:
+Even with every rule stated plainly, you may get back a draft that breaks several of them — emojis sprinkled through it, a cheerful introduction of itself as your friendly Al assistant, a tone that is anything but technical.
 
-**Step 1 — Generate.** Send the initial prompt and accept an imperfect draft. CLD focuses on producing the article; some constraints may slip.
+This isn't disobedience on CLD's part. In a single pass it is planning content, writing prose, and policing a list of negative constraints all at once, and something gets dropped. It is usually a constraint, because breaking one doesn't derail the text the way losing the topic would.
 
-**Step 2 — Revise.** Make a follow-up request whose *only* job is fixing violations. Hand CLD the draft with targeted revision instructions, for example:
+## The Chaining Solution
+
+Instead of fighting that one massive prompt, split the work into two steps and let each step do one thing well.
+
+**Step 1:** Send your original request and accept that the draft may come back imperfect. CLD concentrates on producing the article, and a few constraints may slip.
+
+**Step 2:** Send a follow-up whose only job is to fix the violations. Give CLD the draft it just wrote, along with targeted revision instructions of your own, for example:
 
 ```text
 Revise the article below, changing nothing else:
@@ -64,9 +70,11 @@ Revise the article below, changing nothing else:
 </article>
 ```
 
-This works because the revision call has one job and the full text in front of it. Checking existing text against a list is a much easier task than generating text that satisfies the list, so compliance jumps. The same generate-then-check shape generalizes: draft then fact-check, extract then validate against schema, translate then review for terminology. It is also a close cousin of the evaluator-optimizer loop from Lesson 61 — chaining is the fixed two-step version; evaluator-optimizer adds the loop until the grader accepts.
+This works because checking finished text against a list is a far easier job than generating text that satisfies the list in the first place. In the revision call, CLD can devote itself entirely to compliance instead of balancing creation against your rules, so compliance jumps.
 
-A minimal implementation sketch:
+You'll find the same generate-then-check shape useful well beyond articles: draft then fact-check, extract then validate against a schema, translate then review the terminology. It is also a close cousin of the evaluator-optimizer loop you met earlier — chaining is the fixed two-step version, while evaluator-optimizer keeps looping until a grader accepts the result.
+
+A small sketch of how you might wire it up:
 
 ```python
 def write_article(subject: str) -> str:
@@ -79,18 +87,18 @@ def write_article(subject: str) -> str:
     return draft
 ```
 
-Note the hybrid: code checks what code can check exactly, and the model handles the judgment calls. Inserting that kind of gate between chain steps is often worth more than another prompt refinement.
+Notice the hybrid approach: let your code check what code can check exactly, and let CLD handle the judgment calls. A gate like that between chain steps is often worth more than another round of prompt refinement.
 
-## When to use chaining
+## When to Use Chaining
 
-Reach for it when:
+Reach for a chain when:
 
-- The task has multiple requirements that interact or compete for attention.
-- CLD consistently ignores some constraints in a long prompt.
-- Outputs need processing or validation between steps.
-- You want each interaction focused, debuggable, and individually improvable.
+- Your task carries multiple requirements that interact or compete for attention
+- CLD keeps ignoring some of your constraints in a long prompt
+- You need to process or validate outputs between steps
+- You want each interaction focused, debuggable, and easy to improve on its own
 
-The costs are latency (steps run in sequence) and more calls to manage. Pay them when a single prompt's failure rate is the alternative — re-rolling a bad mega-prompt is rarely cheaper than a chain that succeeds the first time.
+You do pay for it in latency, since the steps run in sequence, and in extra calls to manage. Pay that price when the alternative is a single prompt that fails often — re-rolling a bad mega-prompt is rarely cheaper than a chain that succeeds the first time. The skill is recognizing when a task has grown complex enough to deserve being broken into focused, sequential steps.
 
 ## Key takeaways
 
