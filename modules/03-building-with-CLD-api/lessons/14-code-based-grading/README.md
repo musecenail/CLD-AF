@@ -12,19 +12,31 @@
 - Sharpening the prompt itself: explicit format instructions plus a generic code-block prefill
 - Combining model and code scores into one number, and establishing a baseline
 
-## Why judgment alone is not enough
+Before you start, grab `notebooks.zip` from the Downloads section at the end of the lesson and unzip it. Put `001_prompt_evals_fns.ipynb` — the completed notebook for this lesson — in the same folder as your `.env` file.
 
-The previous lesson's model grader can tell whether a solution addresses the task, but it is a poor tool for certifying that code is syntactically valid or that the reply contains *only* the artifact. Those are mechanical properties with exact answers, and checking them with an LLM call is slower, costlier, and less reliable than checking them with a parser. Code-based grading covers the mechanical half of the criteria:
+The notebook needs an older Anthropic Python SDK. Run `%pip install "anthropic<1" python-dotenv` in a new cell, then restart the kernel.
 
-- **Format** — the response is only the requested Python, JSON, or regex, with no explanations around it.
-- **Valid syntax** — the artifact actually parses as the intended language.
-- **Task following** — the solution addresses what was asked, accurately. This remains the model grader's job.
+After this lesson, you can also try `001_prompt_evals_complete.ipynb`, which gives each test case its own grading criteria. Copy that notebook from the zip into the same folder as your `.env` file.
 
-Together the two graders give a comprehensive evaluation: code verifies the artifact is well-formed and clean, the model verifies it is the right artifact.
+One troubleshooting note: if a cell stops with a `JSONDecodeError`, CLD returned invalid JSON somewhere a parse was expected. Just run that cell again — occasional malformed generations are a fact of life, and your pipelines should expect them rather than assume perfection.
 
-## Syntax validators
+When you evaluate Al models that generate code, checking whether the response makes sense isn't enough. You also need to verify that the generated code actually has valid syntax and follows the correct format. That's where code-based grading comes in.
 
-Each validator attempts to parse the output and converts success or failure into a score — 10 for valid, 0 for invalid. Binary scoring is appropriate here: syntax is not a matter of degree.
+## How code grading works
+
+Your previous lesson's model grader can tell whether a solution addresses the task, but it's a poor tool for certifying that code parses or that the reply contains *only* the artifact. Those are mechanical properties with exact answers, and checking them with an LLM call is slower, costlier, and less reliable than checking them with a parser.
+
+So code grading validates two of your three criteria:
+
+- **Format** — the response returns only the requested code type (Python, JSON, or regex), without explanations
+- **Valid syntax** — the generated code actually parses correctly as the intended language
+- **Task following** — the response directly addresses what was asked and is accurate
+
+The first two are handled by your code grader, while task following stays with your model grader. Together they give you a comprehensive evaluation: code verifies the artifact is well-formed and clean, and the model verifies it's the right artifact.
+
+## Syntax validation functions
+
+To check whether generated code has valid syntax, write three helper functions that each try to parse the output:
 
 ```python
 import ast
@@ -53,11 +65,13 @@ def validate_regex(text):
         return 0
 ```
 
-Three details matter. First, `text.strip()` before parsing, so stray leading or trailing whitespace — common where a code fence was stripped by a stop sequence — does not cause false failures. Second, Python is checked with `ast.parse`, which builds the abstract syntax tree without executing anything: you validate the generated code, you never run it. Running untrusted model output inside your evaluation pipeline would be a security hole; parsing is safe. Third, format checking comes for free with syntax checking: if CLD wraps JSON in explanation, `json.loads` fails on the prose, so the format criterion is enforced by the same test. Commentary around Python likewise breaks `ast.parse`. The one soft spot is regex, where almost any string compiles — a chatty reply might still be a "valid" regex — so format discipline for regex cases leans more on the prompt and the model grader.
+Each function tries to parse the text as its format. If parsing succeeds, you return a perfect score of 10; if it fails with an error, the syntax is invalid and you return 0. Binary scoring fits here — syntax is not a matter of degree.
 
-## The dataset needs a format field
+Three details are worth noticing. First, you `strip()` the text before parsing, so stray leading or trailing whitespace — common where a code fence was removed by a stop sequence — doesn't cause false failures. Second, you check Python with `ast.parse`, which builds the abstract syntax tree without executing anything. You validate the generated code; you never run it. Running untrusted model output inside your evaluation pipeline would be a security hole, while parsing is safe. Third, format checking comes almost for free: if CLD wraps JSON in explanation, `json.loads` fails on the prose, so the same test enforces your format criterion. Commentary around Python likewise breaks `ast.parse`. Your one soft spot is regex, where almost any string compiles — a chatty reply might still be a "valid" regex — so format discipline for regex cases leans more on your prompt and your model grader.
 
-The grader cannot choose a validator unless each test case declares what format it expects. Extend the dataset records:
+## Dataset format requirements
+
+For your code grader to know which validator to use, each test case needs to specify the expected output format:
 
 ```json
 {
@@ -66,24 +80,31 @@ The grader cannot choose a validator unless each test case declares what format 
 }
 ```
 
-Rather than editing records by hand, update the dataset-generation meta-prompt from the earlier lesson so its example output includes the `format` field; generated cases then arrive labeled. This is a general pattern: when evaluation needs metadata, bake it into the dataset schema and its generation prompt together.
+Don't edit your records by hand. Instead, update your dataset generation prompt to include the `format` field automatically, by adding it to the example output structure. Your generated cases then arrive labeled. This is a general pattern worth remembering: when evaluation needs metadata, bake it into your dataset schema and its generation prompt together.
 
-## Improve the prompt while you are at it
+## Improving prompt clarity
 
-Grading reveals weaknesses; prompt changes fix them. Two upgrades target the format criterion directly. First, say the quiet part out loud in the prompt template — explicit instructions that the reply must contain only Python, JSON, or a plain regex, with no comments, commentary, or explanation. The naive v1 prompt never asked for clean output, so verbose replies were partly the prompt's fault, not the model's.
+Grading reveals weaknesses; prompt changes fix them. To get better results, make your prompt instructions more specific about the expected output format:
 
-Second, apply the structured-data bracket with a generic fence. Since the expected format varies per case, prefill with a neutral code block opener rather than a language-specific one:
+```text
+* Respond only with Python, JSON, or a plain Regex
+* Do not add any comments or commentary or explanation
+```
+
+Your naive v1 prompt never asked for clean output, so verbose replies were partly your prompt's fault, not the model's. Say the quiet part out loud.
+
+You can also prefill the assistant message with a code block to encourage the model to return just the raw code:
 
 ```python
 add_assistant_message(messages, "```code")
 output = chat(messages, stop_sequences=["```"])
 ```
 
-CLD continues inside the block with whichever artifact the task requires, and the stop sequence ends generation at the closing fence — before any explanation can be appended. The harvested text is the raw artifact, ready for its validator.
+Since the expected format varies per case, you use a generic fence rather than a language-specific one. That tells CLD to start generating code content without having to specify ahead of time whether it's Python, JSON, or regex — and the stop sequence ends generation at the closing fence, before any explanation can be appended. What you harvest is the raw artifact, ready for its validator.
 
-## Combining the scores
+## Combining scores
 
-A dispatcher picks the validator matching the case's declared format:
+First, pick the validator that matches each test case:
 
 ```python
 def grade_syntax(output, test_case):
@@ -94,7 +115,7 @@ def grade_syntax(output, test_case):
     return validate_regex(output)
 ```
 
-Then `run_test_case` merges the two graders — the simple approach is a straight average:
+Then merge your model grader score with your code grader score inside `run_test_case`. A simple approach is to take the average:
 
 ```python
 model_grade = grade_by_model(test_case, output)
@@ -103,13 +124,13 @@ syntax_score = grade_syntax(output, test_case)
 score = (model_score + syntax_score) / 2
 ```
 
-Equal weighting says content quality and technical correctness matter equally. Adjust the weights to your use case: a pipeline feeding code into production might weight syntax heavily, or treat a syntax score of 0 as an automatic failure regardless of the model score, since unparseable output is unusable however insightful. Keep both component scores in the result record alongside the combined number, so a falling average can be attributed — format regressions and quality regressions call for different fixes.
+That gives equal weight to content quality and technical correctness. Adjust the weights based on what matters more for your use case: a pipeline feeding code into production might weight syntax heavily, or treat a syntax score of 0 as an automatic failure regardless of the model score, since unparseable output is unusable however insightful it is. Keep both component scores in your result record alongside the combined number, so a falling average can be attributed — format regressions and quality regressions call for different fixes.
 
-## Baseline, then iterate
+## Testing your implementation
 
-Run the full evaluation and record the average. The number itself is neither good nor bad in isolation; its value is as a baseline against which prompt revisions are measured. From here the loop from the workflow lesson takes over: inspect the lowest-scoring cases and their grader reasoning, hypothesize a prompt change, rerun, and keep what moves the score. You now have a quantitative instrument for prompt engineering instead of subjective impressions — which was the goal of the whole section.
+Once you've implemented code grading, run your evaluation to get a baseline score. The score itself isn't inherently good or bad — what matters is whether you can improve it by refining your prompts. From here the loop takes over: inspect your lowest-scoring cases and their grader reasoning, hypothesize a prompt change, rerun, and keep what moves the score.
 
-One operational note from the lesson: if a cell dies with a `JSONDecodeError`, CLD returned invalid JSON somewhere a parse was expected — rerun the cell. Occasional malformed generations are a fact of life; pipelines should expect and handle them rather than assume perfection.
+You now have a quantitative way to measure prompt engineering progress instead of relying on subjective assessment — which was the goal of this whole section.
 
 ## Key takeaways
 

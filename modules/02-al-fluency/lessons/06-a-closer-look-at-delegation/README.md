@@ -4,74 +4,106 @@
 
 ## Objectives
 
-This lesson deepens the first competency. Delegation is the thoughtful decision about what work to do yourself, what to do together with Al, and what to let Al handle independently — and how to distribute those tasks. It breaks into three components: Problem Awareness, Platform Awareness, and Task Delegation.
+In this lesson, you will look more closely at Delegation, the first competency in the framework.
 
-## Why Delegation comes first
+You will learn to decide which work you keep, which you do together with Al, and which Al handles on its own — through Problem Awareness, Platform Awareness, and Task Delegation.
 
-Every collaboration begins with a division of labor, whether or not you think about it. Paste a whole assignment into a chat and you have delegated everything, including the parts where your judgment was the entire point. Refuse to use Al for anything and you have delegated nothing, including tedious transformation work a model does reliably. Both are delegation decisions; they are just unexamined ones.
+## Delegation comes first
 
-Delegation quality caps everything downstream. Description can only brief the work you assigned. Discernment can only judge what returns. If the assignment itself was wrong — a task the Al cannot do reliably, or a task whose value was in your doing it — no later competency fully repairs it. Conversely, a well-drawn division of labor makes every later step easier: the Al's share is sized to its strengths, your share keeps the judgment that matters, and checking can focus on the seam.
+Every time you work with Al, you make a delegation decision — even if you never stop to think about it.
 
-The goal is explicitly not to automate everything. It is to create the most effective human–Al partnership for a given task or goal. Sometimes that means heavy Al involvement; sometimes it means the Al plays a small supporting role; occasionally it means not using Al at all. Fluency is choosing deliberately among those, task by task.
+If you paste a whole assignment into a chat, you have handed over everything, including the parts where your own judgment mattered most. If you refuse Al help altogether, you have kept everything, including routine reshaping work that a model handles dependably. Either way, you have divided the labor. The only question is whether you did it deliberately.
+
+That decision shapes everything after it. Description can only brief the work you assigned, and Discernment can only evaluate what comes back. Assign the wrong work — something Al cannot do reliably, or whose value lay in you doing it — and later skill can only partly repair it. Get the split right, and Al's share fits its strengths, yours keeps the judgment that matters, and checking can focus where the two meet.
+
+Notice what the goal is not. You are not trying to automate as much as possible. You are trying to build the strongest partnership for this particular task. Sometimes that means Al does a lot. Sometimes it plays a small supporting role. Sometimes you should not use it at all. Fluency means choosing among those options task by task.
 
 ## Problem Awareness
 
-Problem Awareness means clearly understanding your goals and the nature of the work before involving Al. It sounds obvious and is routinely skipped, because opening a chat feels like starting, while thinking feels like delay. But Al amplifies whatever understanding you bring: a clear problem gets leverage, a fuzzy one gets fluent, confident work in a possibly wrong direction.
+Start with the problem, before you bring Al into it.
 
-Problem awareness involves several questions. What is the actual goal — not the artifact, but the outcome the artifact serves? Who is it for, and what do they need from it? What does a good result look like, concretely enough that you would recognize it? What are the constraints — time, format, standards, sensitivities? And what is the nature of the work itself: is it well-defined execution, open exploration, judgment under uncertainty, relationship-sensitive communication, or some mixture that changes by phase?
+Problem Awareness means understanding your goal and the character of the work well enough to divide it. It is easy to skip — opening a chat feels like progress, thinking like delay — but Al amplifies whatever understanding you bring. A clear problem gets leverage; a fuzzy one gets polished, confident work aimed in the wrong direction.
 
-The mixture point matters because projects are rarely one kind of work. A report includes gathering, structuring, drafting, checking, and deciding what to recommend. Those sub-tasks have different characters and suit different divisions of labor. Problem awareness at the project level is what lets you delegate at the task level intelligently instead of handing over the whole bundle.
+Ask yourself a few questions first. What outcome are you really after, beyond the document or artifact itself? Who is it for, and what do they need? What would a good result look like, concretely enough that you would recognize one? What constraints apply — time, format, standards, sensitivities?
 
-There is also a self-knowledge component: what do you bring that is irreplaceable here — domain expertise, firsthand context, taste, relationships, accountability? And where are you genuinely weak or slow, such that Al help is most valuable? Honest answers prevent both over-delegation of your strengths and under-delegation of your bottlenecks.
+Then look at the nature of the work. Is it well-defined execution? Open-ended exploration? Judgment under uncertainty? Communication where the relationship matters? Most projects mix several of these, and the mix can shift from phase to phase.
+
+That mixture is why this step matters. A report involves gathering, structuring, drafting, checking, and deciding on a recommendation — pieces with different characters that may deserve different splits. Understand the project as a whole and you can delegate piece by piece, not as one bundle.
+
+Be honest about yourself, too. What do you bring that Al cannot replace — expertise, firsthand context, taste, relationships, accountability? And where are you slow or weak, so that help would matter most? Clear answers keep you from delegating your strengths while clinging to your bottlenecks.
 
 ## Platform Awareness
 
-Platform Awareness means understanding the capabilities and limitations of the Al systems available to you. The previous two lessons built the foundation: generative systems compose rather than retrieve, know what their training contained up to a cutoff, work within a finite context, and vary in reasoning reliability. Platform awareness applies that general knowledge to the specific system in front of you.
+Next, look at the system in front of you.
 
-Different systems differ. Models vary in reasoning strength, context size, tool access, speed, and cost. Products wrap models with features — file handling, search, memory, code execution — that change what can be delegated. A task that is irresponsible to delegate to a bare chatbot may be perfectly sensible for a system with search, citations, and your documents in context. Platform awareness is knowing which system you actually have, not the one from a headline.
+Platform Awareness means knowing what your Al tools can and cannot do. Earlier lessons gave the general picture: generative systems compose rather than retrieve, training stops at a cutoff, context is finite, reasoning is uneven. Now apply it to your specific platform.
 
-It also includes knowing failure modes in advance. If the task needs current information, does the platform have search? If it needs precise figures, can it compute or cite sources you can check? If it involves sensitive data, what are the privacy terms? Asking these questions during delegation is far cheaper than discovering the answers in a flawed output.
+Models vary in reasoning strength, context size, tool access, speed, and cost, and products add features — file handling, search, memory, code execution — that change what you can hand over. A task you should never give a bare chatbot may be reasonable for a system that can search, cite sources, and read your documents. Judge the system you actually have, not the one from a headline.
 
-Platform awareness grows with experience, but it can be built deliberately: test a system on tasks where you know the right answer, notice where it is strong and where it bluffs, and keep that calibration in mind. The goal is a realistic mental model, neither inflated by demos nor deflated by one bad experience.
+Think about failure modes before you delegate, not after. Does the task need current information, and does your platform have search? Does it need precise figures, and can the system compute them or point to sources you can check? Does it involve sensitive data, and what do the privacy terms say? These questions are cheap to ask now and expensive to discover in a flawed result.
+
+Build this awareness deliberately: test the system on tasks where you know the right answer, notice where it is strong and where it bluffs, and keep a realistic picture — neither inflated by a demo nor deflated by one bad experience.
 
 ## Task Delegation
 
-Task Delegation is the distribution itself: assigning each piece of work to human, Al, or shared effort so that each side's strengths are leveraged. With problem and platform awareness in place, the assignment questions become concrete. Which parts need human expertise, creativity, judgment, or accountability? Which parts suit Al speed, scale, drafting, and transformation? Where would genuine collaboration — iterative, back-and-forth work — beat either alone?
+Now you make the split itself.
 
-A few patterns recur. **First drafts and variants** delegate well: generation is cheap, and human judgment is better spent choosing and refining than facing a blank page. **Transformation** delegates well: summarizing, restructuring, reformatting, translating, extracting. **Exploration** delegates well: brainstorming options, surfacing counterarguments, mapping a space you will then navigate. **Verification-heavy factual work** delegates only with checking built in. **Final judgment, sensitive communication, and anything you must personally stand behind** stay human-led, with Al in support.
+Task Delegation is where you assign each piece of work to yourself, to Al, or to the two of you together, so that each side plays to its strengths. With the problem and the platform clear, your questions get concrete.
 
-The distribution is also dynamic. As a project progresses and you learn what the system handles well, tasks can move across the boundary. A sensible plan starts conservative where stakes are high, expands delegation where results prove reliable, and pulls back where they do not.
+Which parts need human expertise, creativity, judgment, or accountability? Which parts suit Al's speed, scale, drafting, and transformation? And where would working back and forth together beat either of you working alone?
+
+Some patterns recur. First drafts and variants delegate well: generating options is cheap, and your judgment is better spent choosing and refining than facing a blank page. So do transformation — summarizing, restructuring, reformatting, translating, extracting — and exploration: brainstorming, surfacing counterarguments, mapping a space you will navigate yourself.
+
+Other work needs care. Verification-heavy factual work should only be delegated with checking built in. Final judgment, sensitive communication, and anything you must personally stand behind stay human-led, with Al supporting.
+
+Treat the split as adjustable. As the project moves along, you will learn what the system handles well. Start cautiously where the stakes are high. Delegate more where results prove reliable. Pull back where they do not.
 
 ## Two kinds of expertise
 
-Effective delegation requires both domain expertise and understanding of Al capabilities, and the lesson stresses that neither substitutes for the other. Domain expertise tells you what good looks like, where the traps are, and which parts of the work carry the real judgment. Without it, you cannot tell whether the Al's share is being done well — discernment has nothing to stand on. Al understanding tells you what can be handed over safely and how to structure the handover. Without it, you delegate by hope.
+Good delegation takes two kinds of knowledge, and neither one replaces the other.
 
-This has an encouraging implication and a cautionary one. The encouraging side: your existing expertise becomes more valuable, not less, because it is what directs and judges the collaboration. The cautionary side: delegating in a domain where you have no expertise is the riskiest configuration, because you cannot evaluate what returns. In unfamiliar territory, delegate exploration and learning support, keep claims provisional, and verify through independent sources.
+Domain expertise tells you what good looks like, where the traps are, and which parts carry the real judgment; without it, you cannot tell whether Al's share is done well, and Discernment has nothing to stand on. Understanding Al capabilities tells you what can be handed over safely and how to structure the handover; without it, you delegate on hope.
 
-## Exercise: analyze a task with an Al assistant
+The good news: your expertise becomes more valuable, not less, because it directs and judges the collaboration. The warning: delegating where you have no expertise is the riskiest setup, since you cannot evaluate what returns. There, delegate exploration and learning support, treat claims as provisional, and verify through independent sources.
 
-Pick a simple, real task from your work or personal life — drafting an email, outlining a presentation, planning a meeting or event. Small is good; the point is the analysis, not the artifact.
+## Exercises
 
-Start a conversation with CLD and frame it explicitly as a delegation discussion: you are preparing to do this task and want to work out which parts to delegate to an Al and which to keep, and you would like help thinking it through. Then explore together:
+### Analyze tasks with an Al assistant
 
-- What is the overall vision for the task? What does a good result look like?
-- What are the distinct pieces of work needed to get there?
-- Which pieces require human expertise, creativity, or judgment?
-- Which pieces suit Al strengths, and where would collaboration help most?
+Pick a small, real task — drafting an email, outlining a presentation, planning a meeting or event. The point is the analysis, not the artifact.
 
-Have an actual conversation rather than exchanging statements. Push back, add context the model lacks, and stay open to it seeing something you missed — that back-and-forth is itself a demonstration of augmentation. Finish by creating a simple delegation plan that uses both sets of strengths, and notice how the plan differs from what you would have done by default.
+Open a conversation with CLD and say plainly that you want to think through which parts to delegate to Al and which to keep, and ask for help working it out.
 
-## Reflection
+Then explore these questions together:
 
-Think about a recent project where you worked with Al. How might your approach have differed with this Delegation framework in mind — where was the division of labor unexamined, and what did that cost? Then look forward: what types of tasks in your work or studies would benefit most from Al collaboration, given your problem and platform awareness now?
+- What is the overall vision for the task, and what would a good result look like?
+- What are the separate pieces of work needed to get there?
+- Which pieces call for human expertise, creativity, or judgment?
+- Which pieces fit Al's strengths, and where would collaborating help most?
+
+Have a real conversation, not an exchange of statements: push back, add context CLD lacks, and stay open to it noticing something you missed. That back-and-forth is augmentation in action.
+
+Finish by drafting a simple delegation plan that uses both sets of strengths. Notice how it differs from what you would have done by default.
+
+### Reflection
+
+Before you move on, take a moment to consider:
+
+- Think of a recent project where you worked with Al. Where was the division of labor unexamined, and what might you have done differently with this framework in mind?
+- Which kinds of tasks in your work or studies stand to gain most from Al collaboration, given what you now understand about the problem and the platform?
+
+## What's next
+
+In the next lesson, you will apply Delegation to a multi-step project you will carry through the rest of the course: choose it, define your vision, break it into tasks, and build a plan dividing work between you and Al, as you just practiced. It becomes your canvas for every competency that follows.
 
 ## Key takeaways
 
-- Delegation is the deliberate distribution of work among yourself, Al collaboration, and independent Al handling.
-- Problem Awareness: understand your goals and the nature of the work before involving Al.
-- Platform Awareness: understand the specific system's capabilities, limitations, and failure modes.
-- Task Delegation: assign work to leverage each side's strengths, and adjust the split as you learn.
-- Effective delegation needs both domain expertise and Al understanding; the goal is the best partnership, not maximum automation.
+- Delegation means deciding thoughtfully what you do yourself, what you do with Al, and what Al handles independently — and how you distribute those tasks.
+- Problem Awareness: get clear on your goals and the nature of the work before involving Al.
+- Platform Awareness: know what your specific Al system can do, where it falls short, and how it tends to fail.
+- Task Delegation: assign work so each side's strengths are used, and adjust the split as you learn.
+- You need both domain expertise and an understanding of Al capabilities; one does not substitute for the other.
+- The aim is the most effective human–Al partnership for the task, not maximum automation.
 
 ---
 

@@ -11,75 +11,67 @@
 - Two implementations: raw events with `stream=True`, and the SDK's simplified `messages.stream()` text interface
 - Recovering the complete assembled message after streaming, for storage and history
 
-## The problem: dead air
+When you build a chat app on CLD, you hit a user-experience problem right away: a reply can take 10–30 seconds to generate, and your user spends that time looking at a loading spinner. Streaming is your fix. You show text chunk by chunk as CLD produces it, and your app feels responsive even though the total wait is unchanged.
 
-Generation is sequential, so a substantial reply can take 10–30 seconds to produce. With a standard request, your server sends the user's message to CLD and waits for the *entire* response before returning anything. From the user's seat, that is up to half a minute staring at a spinner or a row of animated dots, with no evidence anything is happening. Users read silence as breakage: they refresh, resubmit, or leave.
+## The Problem with Standard Responses
 
-Streaming removes the dead air. CLD begins sending pieces of the reply as soon as they are generated, your server forwards each piece to the client, and text appears word by word — the behavior users now expect from chat interfaces. Total generation time is unchanged; *perceived* responsiveness improves dramatically because the first visible token arrives in a fraction of the total time.
+Picture the usual setup. Your user asks "What is quantum computing?", your server passes the message to CLD, and then everyone waits. You send nothing back to the client until the complete response is ready.
 
-## How streaming works
+From your user's seat, that is up to half a minute of animated dots with no sign that anything is happening. People read silence as breakage: they refresh, they resubmit, or they leave.
 
-With streaming enabled, the exchange is still a single request, but the response arrives as a sequence of events over time:
+Streaming removes that dead air. The first visible words arrive in a fraction of the total time, so your user can start reading while CLD is still writing. That word-by-word appearance is what people now expect from a chat interface.
 
-1. An **initial response** arrives almost immediately, confirming the request was received and generation is starting.
-2. A series of **events** follows, each carrying a small piece of the overall reply — a word or a few characters at a time, such as "Quantum", "computing", "is", and so on.
-3. A closing set of events signals that the message is complete.
+## How Streaming Works
 
-Your server's job changes from "wait, then send" to "relay as it arrives." In a web app that typically means holding the client connection open and pushing each chunk through (server-sent events or a websocket); in a notebook, simply printing each chunk as it lands demonstrates the same flow.
+Turn streaming on and the exchange is still a single request to CLD — but the response reaches you as a sequence of events spread over time.
 
-## The stream event types
+First, an initial response comes back almost immediately. It tells you CLD received your request and has started generating.
 
-Six event types make up the stream, in the order you will meet them:
+After that, you receive a series of events, each holding a small piece of the overall reply. For the quantum computing question, those pieces might arrive as "Quantum", then "computing", then "is", and so on. A closing set of events tells you the message is complete.
 
-- **MessageStart** — a new message is beginning; carries initial message metadata.
-- **ContentBlockStart** — a new content block (text, tool use, or another type) is starting.
-- **ContentBlockDelta** — an incremental chunk of the block's content. For text blocks, these deltas are the generated text itself — the events you display.
+Your server's job changes from "wait, then send" to "relay as it arrives." You forward each chunk to your client the moment you get it, so the answer builds up on screen. In a web app you would typically hold the client connection open and push chunks through with server-sent events or a websocket; in a notebook, printing each chunk as it lands shows you the same flow.
+
+## Understanding Stream Events
+
+Six event types make up the stream, and you will meet them in this order:
+
+- **MessageStart** — a new message is beginning, with its initial metadata.
+- **ContentBlockStart** — a new content block is starting; it might hold text, a tool call, or another kind of content.
+- **ContentBlockDelta** — an incremental chunk of that block. For a text block, these deltas are the generated text itself.
 - **ContentBlockStop** — the current content block is finished.
-- **MessageDelta** — top-level message updates as it completes, including the final stop reason and usage figures.
-- **MessageStop** — the stream is over; no more information about this message will arrive.
+- **MessageDelta** — top-level updates as the message completes, including the final stop reason and usage figures.
+- **MessageStop** — the stream is over, and no more information about this message is coming.
 
-A typical text reply is therefore: MessageStart, ContentBlockStart, a run of ContentBlockDelta events (one per chunk), ContentBlockStop, MessageDelta, MessageStop. If you only care about showing text, ContentBlockDelta is the one event that matters; the rest exist so applications can track structure — which block is open, when tools are invoked, and how the message ended.
+So a typical text reply runs MessageStart, ContentBlockStart, a run of ContentBlockDelta events — one per chunk — then ContentBlockStop, MessageDelta, and MessageStop.
 
-## Basic implementation: raw events
+If you only care about showing text, ContentBlockDelta is the event that matters to you. The rest let your application track structure: which block is open, when a tool is invoked, and how the message ended.
 
-Pass `stream=True` to the usual create call, and the return value becomes an iterable of events instead of a finished message:
+## Basic Streaming Implementation
+
+To see the raw protocol, add `stream=True` to your usual create call. Instead of a finished message, you get back an iterable of events:
 
 ```python
 messages = []
 add_user_message(messages, "Write a one-sentence description of a fake database")
 
-stream = client.messages.create(
+events = client.messages.create(
     model=model,
     max_tokens=1000,
     messages=messages,
     stream=True,
 )
 
-for event in stream:
+for event in events:
     print(event)
 ```
 
-Printing every event is the fastest way to learn the protocol: you will see the start events, then delta events whose payloads are text fragments, then the closing events. Raw events give complete control — necessary when you must react to tool-use blocks or track usage mid-stream — at the cost of writing the filtering logic yourself.
+Run this and print everything. You will see the start events first — a raw message-start event, then a content-block-start event — followed by delta events carrying text fragments, and finally the closing events.
 
-## Simplified implementation: the text stream
+Printing every event is the fastest way for you to learn the protocol. Raw events also give you complete control, which you need when you must react to tool-use blocks or track usage mid-stream. The cost is that you write the filtering logic yourself.
 
-Most chat UIs need only the text, and the SDK provides a higher-level interface for exactly that. `client.messages.stream()` is used as a context manager, and its `text_stream` iterator yields just the text chunks, already filtered:
+## Simplified Text Streaming
 
-```python
-with client.messages.stream(
-    model=model,
-    max_tokens=1000,
-    messages=messages,
-) as stream:
-    for text in stream.text_stream:
-        print(text, end="")
-```
-
-Each iteration delivers the next fragment as soon as it exists; printing with `end=""` reproduces the typewriter effect. In a server, the loop body is where you forward the chunk to your client instead of printing it. The context-manager form also ensures the underlying connection is cleaned up properly when the stream ends or your code exits early.
-
-## Getting the complete message afterward
-
-Streaming for display does not remove the need for the finished message: you still have to append the assistant turn to your history (as the multi-turn lesson established), store it, and inspect its stop reason and usage. The stream object assembles all of that for you:
+Most of the time, you do not want to parse events by hand — you just want the text. The SDK gives you a higher-level interface for exactly that. You open `client.messages.stream()` as a context manager and iterate over its `text_stream`, which yields only the text chunks, already filtered:
 
 ```python
 with client.messages.stream(
@@ -87,26 +79,41 @@ with client.messages.stream(
     max_tokens=1000,
     messages=messages,
 ) as stream:
-    for text in stream.text_stream:
-        send_to_client(text)          # real-time display
-
-    final_message = stream.get_final_message()   # complete message object
+    for chunk in stream.text_stream:
+        print(chunk, end="")
 ```
 
-`get_final_message()` returns the same kind of message object a non-streaming call produces, with full content blocks, stop reason, and usage. That gives you both worlds: incremental text for the user, and a complete record for your application logic — no manual concatenation of chunks, and no risk of your stored copy diverging from what the API actually sent.
+Each iteration hands you the next fragment as soon as it exists. Printing with `end=""` gives you the typewriter effect; in a server, that loop body is where you forward the chunk to your client instead. The context-manager form also cleans up the underlying connection for you when the stream ends or your code exits early.
 
-## Practical notes
+One thing to remember as you render: chunks are not words. A delta boundary is arbitrary, so a chunk might be part of a word or several words at once. Always append; never assume linguistic units.
 
-- **Stream when a human is waiting.** Interactive chat, writing assistants, and anything with a visible reply benefit. Batch jobs, pipelines, and evaluations gain nothing and are simpler without it.
-- **Handle interruption.** A user who closes the tab mid-stream leaves your server holding a partial reply. Decide deliberately whether partial text is saved to history or discarded, and make sure the connection cleanup runs either way.
-- **Errors can arrive mid-stream.** A failure after some chunks have displayed cannot be retracted; surface it in the UI as an interruption rather than silently truncating.
-- **Chunks are not words.** Delta boundaries are arbitrary — a chunk may be part of a word or several words. Render by appending, never by assuming linguistic units.
+## Getting the Complete Message
+
+Streaming chunks to your user does not remove your need for the finished message. You still have to append the assistant turn to your history, store it, and check its stop reason and usage.
+
+You do not have to assemble that yourself. After the text loop, ask the stream object for the complete message:
+
+```python
+with client.messages.stream(
+    model=model,
+    max_tokens=1000,
+    messages=messages,
+) as stream:
+    for chunk in stream.text_stream:
+        send_to_client(chunk)  # show it as it arrives
+
+    final_message = stream.get_final_message()
+```
+
+`get_final_message()` returns the same kind of message object a non-streaming call produces, with full content blocks, stop reason, and usage. You get both worlds: real-time text for your user, and a complete record for your application logic — no manual concatenation, and no risk that your stored copy drifts from what the API actually sent.
+
+A few practical notes before you ship this. Stream when a human is waiting — interactive chat and writing assistants benefit, while batch jobs, pipelines, and evaluations gain nothing and stay simpler without it. Decide what happens if your user closes the tab mid-stream: do you save the partial reply to history, or discard it? And plan for errors that arrive after some chunks have already displayed, since you cannot retract text your user has seen; surface the failure as an interruption rather than truncating silently.
 
 ## Key takeaways
 
-- Streaming sends the reply piece by piece as it is generated, eliminating the 10–30 second spinner without changing total generation time.
-- The stream is one request yielding typed events; ContentBlockDelta events carry the text.
-- `stream=True` exposes raw events for full control; `client.messages.stream()` with `text_stream` is the simple path for display.
+- Streaming sends the reply piece by piece as CLD generates it, eliminating the 10–30 second spinner without changing total generation time.
+- The stream is one request yielding typed events; ContentBlockDelta events carry the text you display.
+- `stream=True` exposes raw events for full control; `client.messages.stream()` with `text_stream` is the simple path when you only need text.
 - `stream.get_final_message()` recovers the complete message for history, storage, stop reason, and usage.
 
 ---

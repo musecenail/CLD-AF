@@ -4,72 +4,95 @@
 
 ## Objectives
 
-This lesson turns Delegation from concept into practice. You choose a medium-sized project to carry through the rest of the course, define its vision with Al assistance, break it into tasks, analyze each task through the Delegation lens, and save a project plan you will reuse when practicing Description, Discernment, and Diligence.
+In this lesson, you will turn Delegation from an idea into a plan.
 
-## Why a running project
+You will choose a medium-sized project to carry through the rest of the course. You will define its vision with CLD's help, break it into tasks, examine each task through the Delegation lens, and save a project plan you can return to as you practice Description, Discernment, and Diligence.
 
-Competencies are learned by applying them to something real, and applying all four Ds to the same project teaches what isolated exercises cannot: how the decisions interact. Your delegation plan will shape what you need to describe. Your descriptions will produce output you must discern. The finished work will raise diligence questions about verification and disclosure. Carrying one project through creates that continuity, and it leaves you with an artifact you actually wanted.
+## Why one running project?
 
-The project also functions as a personal benchmark. Because you chose it and care about it, you will notice quality differences that a contrived exercise would let slide. And because it is yours, the reflection at the end — what worked, what you would delegate differently — will be honest.
+You learn these competencies by using them on something real. Using all four on the same project teaches you something isolated exercises cannot: how the decisions affect one another.
+
+Your delegation plan will shape what you need to describe. Your descriptions will produce output you have to evaluate. The finished work will raise questions about verification and disclosure. One continuous project lets you feel those connections, and it leaves you with something you actually wanted to make.
+
+It also works as a personal benchmark. Because you chose the project and care about it, you will notice quality differences you might let slide in a contrived exercise. And when you reflect at the end — what worked, what you would delegate differently — your answers will be honest.
 
 ## Step 1: Choose your project
 
-Select a medium-sized, multi-step project you can work on through the remainder of the course. The criteria are deliberate:
+Select a medium-sized, multi-step project you can work on through the remainder of the course. Aim for three things:
 
-- **Substantial enough to involve multiple types of tasks.** A single prompt-and-done task gives delegation nothing to bite on. You want a mix — some research, some structuring, some drafting, some judgment — so the division of labor is a real decision.
-- **Manageable within about an hour of work.** This is a learning vehicle, not a second job. Scope it so you can actually finish and reflect.
-- **Something you genuinely care about creating or accomplishing.** Interest sustains the reflection quality and makes the final artifact worth having.
+- **Substantial enough to involve several kinds of tasks.** A single prompt-and-done task gives delegation nothing to work with. Look for a mix — some research, some structuring, some drafting, some judgment — so the division of labor is a genuine decision.
+- **Manageable within about an hour of work.** This is a learning vehicle, not a second job. Scope it so you can finish it and still have energy to reflect.
+- **Something you genuinely care about creating or accomplishing.** Your interest sustains the quality of your reflection and makes the final result worth having.
 
-Suggestions by category, to adapt rather than copy:
+Here are some directions to adapt rather than copy:
 
-**Communication projects:** a compelling presentation on a topic you know; a post or series explaining a complex topic to a general audience; a proposal or pitch for an idea; a personal or professional bio with supporting materials.
+**Communication projects:** a compelling presentation on a topic you know well; a post, or a short series, explaining a complex topic to a general audience; a proposal or pitch for an idea; a personal or professional bio with supporting materials.
 
-**Research projects:** a summary of the current state of an emerging technology or trend; an analysis of a dataset with patterns and recommendations; a comparison of products, services, or approaches leading to a recommendation; an investigation of a historical event presented engagingly.
+**Research projects:** a summary of where an emerging technology or trend currently stands; an analysis of a dataset, with patterns and recommendations; a comparison of products, services, or approaches that ends in a recommendation; an investigation of a historical event, presented in an engaging way.
 
-**Creative projects:** a short-story outline with developed characters and plot; a simple website structure with content for key pages; a concept for a product, service, or experience.
+**Creative projects:** a short-story outline with developed characters and plot; the structure of a simple website, with content for its key pages; a concept for a product, service, or experience.
 
-**Learning projects:** a structured learning plan for a skill; a resource collection on a topic you are studying; a tutorial or guide for a process you understand; study materials for a topic you want to master.
+**Learning projects:** a structured plan for building a skill; a collection of resources on a topic you are studying; a tutorial or guide for a process you understand; study materials for a topic you want to master.
 
-Whatever you choose, sanity-check the fit against the criteria. If it is one homogeneous task, enlarge it. If it would take a weekend, shrink it. If you do not care about the outcome, pick something else — discernment and diligence practice depend on caring.
+Whatever you pick, check it against the three criteria. If it is one uniform task, make it bigger. If it would take a weekend, make it smaller. If you do not care how it turns out, choose something else — your Discernment and Diligence practice depends on caring.
 
 ## Step 2: Project vision and goals
 
-Start a conversation with CLD. Share your project idea and invite it to ask you questions until the vision is solid. This is Problem Awareness in action, and using the Al as an interviewer is a deliberate technique: a good collaborator's questions surface assumptions you did not know you were making.
+Start a conversation with CLD. Share your project idea, and invite CLD to ask you questions until your vision feels solid.
 
-Work together until two things are clear. First, **what success looks like** — the finished artifact or outcome described concretely enough that you could recognize a good version and reject a poor one. Audience, purpose, format, length, tone, and standards all belong here. Second, **what would make the project particularly valuable or meaningful to you** — the personal stake that will guide trade-offs later. A presentation that must persuade skeptical executives is a different project from one that must teach new hires, even on the same topic, and the delegation plan will differ accordingly.
+This is Problem Awareness in action. Using CLD as an interviewer is deliberate: good questions from a collaborator surface assumptions you did not know you were making.
 
-Notice what this step is not: it is not asking the Al to do the project. It is using augmentation — thinking together — to sharpen the problem before any execution is delegated. That ordering is the lesson in miniature. Vision first, division of labor second, production third.
+Keep going until two things are clear.
+
+First, **what success looks like.** Describe the finished result concretely enough that you could recognize a good version and reject a poor one. Audience, purpose, format, length, tone, and standards all belong here.
+
+Second, **what would make the project especially valuable or meaningful to you.** This is your personal stake, and it will guide your trade-offs later. A presentation meant to persuade skeptical executives is a different project from one meant to teach new hires, even on the same topic — and your delegation plan should differ accordingly.
+
+Notice what you are not doing yet. You are not asking CLD to do the project. You are thinking together — augmentation — to sharpen the problem before any execution is handed over. That ordering is the lesson in miniature: vision first, division of labor second, production third.
 
 ## Step 3: Task breakdown and delegation analysis
 
-Now apply the Delegation framework to the project, again in conversation:
+Now apply the Delegation framework to your project, again in conversation with CLD.
 
-1. **Identify the major tasks** needed to complete the project, together. Aim for a breakdown where each task is a coherent piece of work with its own character — gathering sources, analyzing, outlining, drafting, designing, checking, polishing — rather than one undifferentiated blob or fifty trivial steps.
+**1. Identify the major tasks together.** Aim for pieces that each form a coherent unit of work with its own character — gathering sources, analyzing, outlining, drafting, designing, checking, polishing. Avoid one undifferentiated blob on one side and fifty trivial steps on the other.
 
-2. **Discuss each task one at a time** through four questions:
-   - What specific skills, knowledge, or Al capabilities does this task need?
-   - Which parts would benefit from uniquely human strengths — your expertise, context, taste, relationships, accountability?
-   - Which parts could leverage Al capabilities well — speed, scale, drafting, transformation, exploration?
-   - Where might collaboration have the most impact, beating either side alone?
+**2. Discuss each task one at a time.** For every task, work through four questions:
 
-   Have a genuine conversation about these questions rather than exchanging statements. Challenge assumptions, ask for clarification, and remain open to unexpected insights. The model may suggest a task split you had not considered; you will certainly know things about your context it cannot. Both contributions improve the plan.
+- What specific skills, knowledge, or Al capabilities does this task need?
+- Which parts would benefit from uniquely human strengths — your expertise, context, taste, relationships, accountability?
+- Which parts could leverage Al capabilities well — speed, scale, drafting, transformation, exploration?
+- Where might collaboration have the most impact, beating what either of you would do alone?
 
-3. **Create the project plan**: the major tasks with delegation decisions attached — who does what, in what mode (Automation, Augmentation, or Agency), and where checking will happen. Writing it down converts intentions into something you can follow and later evaluate.
+Have a genuine conversation about these questions rather than trading statements. Challenge assumptions. Ask for clarification. Stay open to unexpected insights. CLD may suggest a split you had not considered; you will certainly know things about your context that it cannot. Both contributions make the plan better.
 
-4. **Save the plan.** You will return to this project to practice Description, Discernment, and Diligence, and the plan is the thread connecting those lessons. When later lessons ask you to describe a task or evaluate output, you will work on real pieces of this project rather than inventing examples.
+**3. Create the project plan.** Write down the major tasks with your delegation decisions attached: who does what, in what mode — Automation, Augmentation, or Agency — and where checking will happen. Putting it in writing turns intentions into something you can follow, and later evaluate.
 
-A few planning judgments are worth making explicitly. Where are the high-stakes points — the claims, decisions, or passages that must be right — and what verification will they get? Where is your own learning or voice part of the point, and therefore not delegable even if the Al could produce it? Where is volume the bottleneck, making Al leverage obvious? Naming these in the plan prevents the common drift where delegation expands by convenience into territory that needed your judgment.
+**4. Save the plan.** You will come back to this project to practice Description, Discernment, and Diligence, and the plan is the thread connecting those lessons. When later lessons ask you to describe a task or evaluate output, you will work on real pieces of this project instead of inventing examples.
+
+Make a few planning judgments explicitly while you are at it. Where are the high-stakes points — the claims, decisions, or passages that must be right — and what verification will they get? Where is your own learning or voice part of the point, and therefore not delegable even if CLD could produce it? Where is sheer volume the bottleneck, making Al leverage obvious?
+
+Naming these now prevents a common drift: delegation quietly expanding, out of convenience, into territory that needed your judgment.
 
 ## Reflection
 
-Before moving on, consider what the planning conversation itself taught you. What insights emerged that you would not have reached planning alone? What do you anticipate will be the most challenging aspect of your delegation plan — a task boundary you are unsure about, a checking burden, a temptation to over-delegate? And what additional information or skills would help you delegate more effectively? Those answers set your agenda for the remaining lessons: Description will help you brief the delegated work, Discernment will help you judge it, and Diligence will help you finish responsibly.
+Before you move on, take a moment to consider:
+
+- What insights came out of your planning conversation that you would not have reached planning alone?
+- What do you expect to be the hardest part of your delegation plan — a task boundary you are unsure about, a checking burden, a temptation to hand over too much?
+- What additional information or skills would help you delegate more effectively?
+
+Your answers set your agenda for the lessons ahead. Description will help you brief the delegated work, Discernment will help you judge it, and Diligence will help you finish responsibly.
+
+## What's next
+
+Next, you will explore the second core competency: Description. You will learn how to communicate with Al in ways that put your plan into action — defining what you want, guiding how Al approaches the task, and specifying how you want it to interact with you along the way.
 
 ## Key takeaways
 
-- Choose a project that is multi-task, finishable in about an hour, and genuinely interesting to you; it becomes your practice canvas for the rest of the course.
-- Define the vision first — what success looks like and why it matters — using the Al as an interviewing partner.
-- Break the project into major tasks and analyze each for human strengths, Al strengths, and collaboration opportunities.
-- Record the delegation plan and save it; later competencies will be practiced on this same project.
+- Choose a project that involves several kinds of tasks, fits in about an hour, and genuinely interests you; it becomes your practice canvas for the rest of the course.
+- Define the vision first — what success looks like and why it matters to you — with CLD asking the questions.
+- Break the project into major tasks, and examine each one for human strengths, Al strengths, and where collaboration helps most.
+- Write down the delegation plan and save it; you will practice the remaining competencies on this same project.
 
 ---
 

@@ -10,21 +10,41 @@
 - Extending your `chat` helper to accept stop sequences
 - Cleaning up and parsing the result, and applying the same trick beyond JSON
 
-## The problem: commentary around the data
+Ask CLD for structured data — JSON, Python code, a bulleted list — and you will run into a familiar snag. CLD wants to be helpful, so it wraps your content in explanatory text. That is usually a virtue. Sometimes, though, you need just the raw data and nothing else.
 
-Ask CLD for JSON, code, or a list and it typically responds like a helpful colleague: a markdown code fence around the content, then a sentence or two explaining what it produced. In conversation that is a virtue. In an application it is friction — or outright breakage.
+Consider a web app you might build that generates AWS EventBridge rules. Your user types a description — say, a rule to monitor EC2 instances — clicks generate, and expects clean JSON they can copy and use right away, ideally with a copy button. If CLD hands back markdown fences and commentary, your user cannot simply copy the whole response. They have to pick out the JSON by hand.
 
-The lesson's example is a web app that generates AWS EventBridge rules: the user describes what they want, clicks generate, and expects clean JSON they can copy straight into their infrastructure. If CLD returns the rule wrapped in a ```` ```json ```` fence with an explanatory paragraph after it, the copy button copies the fence and the paragraph too. The user has to manually select just the JSON — and if your code, rather than a user, consumes the output, a JSON parser simply fails on the surrounding text.
+## The Problem with Default Responses
 
-The JSON itself is correct; the packaging is the problem. You could plead in the prompt — "respond with only JSON, no explanation" — and it often works, but "often" is not a foundation to build on. The reliable fix uses two API mechanics instead of persuasion.
+By default, a request for JSON gets you something like this:
 
-## The technique: prefill plus stop sequence
+````markdown
+```json
+{
+  "source": ["aws.ec2"],
+  "detail-type": ["EC2 Instance State-change Notification"],
+  "detail": {
+    "state": ["running"]
+  }
+}
+```
 
-**Assistant message prefilling** means ending your `messages` list with an assistant turn that you wrote, containing the opening of the reply. Because the API is stateless and simply continues the transcript you provide, CLD treats that partial assistant message as its own words so far and continues from exactly that point.
+This rule captures EC2 instance state changes when instances start running.
+````
 
-**Stop sequences** are strings that end generation the moment CLD produces them. Recall from the first lesson that a stop sequence is one of the three conditions that can end a reply; here you weaponize it deliberately.
+Look at what you actually received. The JSON itself is correct. The problem is the packaging: a markdown code block around it, and a sentence after it explaining what it does.
 
-Combined, they bracket the output. First, extend the `chat` helper to accept stop sequences, included conditionally like the system prompt:
+In a conversation, that packaging helps you. In your app, it creates friction — and if your code, rather than a person, consumes the output, a JSON parser simply fails on the surrounding text.
+
+You could plead in the prompt — "respond with only JSON, no explanation" — and it often works. But "often" is not a foundation you want to build on. The reliable fix uses two API mechanics instead of persuasion.
+
+## The Solution: Assistant Message Prefilling + Stop Sequences
+
+You combine two features. **Assistant message prefilling** means you end your `messages` list with an assistant turn you wrote yourself, holding the opening of the reply. Because the API is stateless and simply continues the transcript you hand it, CLD treats that partial message as its own words so far and carries on from exactly that point.
+
+A **stop sequence** is a string that ends the response the moment CLD generates it. You met stop sequences earlier as one of the conditions that can end a reply; here you use one deliberately.
+
+Together, the two bracket your output. First, teach your `chat` helper to accept a list of stop sequences, included conditionally the same way you already include the system prompt:
 
 ```python
 def chat(messages, system=None, temperature=1.0, stop_sequences=[]):
@@ -38,11 +58,11 @@ def chat(messages, system=None, temperature=1.0, stop_sequences=[]):
         params["system"] = system
     if stop_sequences:
         params["stop_sequences"] = stop_sequences
-    message = client.messages.create(**params)
-    return message.content[0].text
+    reply = client.messages.create(**params)
+    return reply.content[0].text
 ```
 
-Then set the trap:
+Now set the trap. Your user message states the task, your prefilled assistant message opens a JSON code block, and the closing fence becomes the stop sequence:
 
 ```python
 messages = []
@@ -52,7 +72,14 @@ add_assistant_message(messages, "```json")
 text = chat(messages, stop_sequences=["```"])
 ```
 
-Step by step: the user message states the task. The prefilled assistant message makes CLD believe it has already begun its reply by opening a JSON code block — so there is no room for a preamble, because the reply is already underway. CLD continues with the only sensible next content: the JSON itself. When it finishes and tries to close the code block with ```` ``` ````, the stop sequence fires and generation ends instantly, before any explanatory paragraph can follow. The returned text is the JSON alone:
+Walk through what happens:
+
+1. Your user message tells CLD what to generate.
+2. Your prefilled assistant message makes CLD think it has already started a markdown code block — so there is no room for a preamble, because the reply is already underway.
+3. CLD continues with the only sensible next content: the JSON itself.
+4. When CLD tries to close the code block with ```` ``` ````, your stop sequence fires and generation ends instantly, before any explanatory paragraph can follow.
+
+What you get back is clean JSON with no extra formatting:
 
 ```json
 {
@@ -64,11 +91,11 @@ Step by step: the user message states the task. The prefilled assistant message 
 }
 ```
 
-Notice that neither the opening fence nor the closing fence appears in the result: the opening fence was your prefill, not generated text, and the closing fence was consumed as the stop trigger. What remains is exactly the payload.
+Notice that neither fence appears in your result. The opening fence was your prefill, not generated text, and the closing fence was consumed as the stop trigger. Only the payload remains.
 
-## Processing the response
+## Processing the Response
 
-The raw result may carry stray leading or trailing newlines where the fence boundaries were. Strip before parsing:
+You may spot a few stray newline characters around the result, left over from where the fences sat. They are easy to handle — strip the text, then parse it:
 
 ```python
 import json
@@ -76,24 +103,28 @@ import json
 rule = json.loads(text.strip())
 ```
 
-Parsing immediately is also your validation step: if `json.loads` succeeds, downstream code receives a real object; if it raises, you have caught a malformed generation at the boundary, where you can retry, log, or fall back — rather than letting a corrupt string propagate into your system. Pair this with a low temperature for extraction-style tasks, since deterministic generation makes the format far more consistent.
+Parsing right away doubles as your validation step. If `json.loads` succeeds, your downstream code receives a real object. If it raises, you have caught a malformed generation at the boundary, where you can retry, log, or fall back instead of letting a corrupt string travel deeper into your system.
+
+Pair this with a low temperature, too. For extraction-style work, deterministic generation makes the format far more consistent.
 
 ## Beyond JSON
 
-Nothing about the technique is JSON-specific. It works whenever you need formatted content without commentary:
+Nothing about this technique is specific to JSON. Reach for it whenever you need structured data without commentary:
 
-- **Python or other code snippets** — prefill the opening fence with the language tag, stop on the closing fence.
-- **Bulleted lists** — prefill the first bullet marker so CLD continues the list rather than introducing it.
+- **Python code snippets** — prefill the opening fence with its language tag, and stop on the closing fence.
+- **Bulleted lists** — prefill the first bullet marker, so CLD continues your list instead of introducing it.
 - **CSV data** — prefill the header row, or the first field, so generation starts inside the data.
-- **Any fixed-format output** — letters with a required opening, SQL, configuration files, log lines.
+- **Any formatted content** where you want just the content, not explanations — SQL, configuration files, log lines, a letter with a required opening.
 
-The general method is to identify what CLD naturally wraps the content in, then use that wrapper as your bracket: the opening marker becomes the prefill, the closing marker becomes the stop sequence. You are not fighting the model's habits; you are letting it follow them and harvesting only the middle.
+The pattern to remember: identify what CLD naturally wants to wrap your content in, then use that wrapper as your bracket. For code, it is usually a markdown code block. For lists, it might be a different formatting marker. The opening marker becomes your prefill, the closing marker becomes your stop sequence. You are not fighting the model's habits — you let it follow them and harvest only the middle.
 
-Two caveats. First, choose stop sequences that cannot legitimately appear inside the content — a closing fence is safe for JSON but would truncate code that itself contains markdown fences. Second, prefilling is one of the features newer models may reject, which is why this course pins its model version; on models without prefill support, the modern alternatives are structured-output features and tool-based extraction, covered later in the curriculum. The underlying principle survives either way: constrain the output mechanically rather than asking nicely.
+Two caveats before you rely on this. First, pick stop sequences that cannot legitimately appear inside your content: a closing fence is safe for JSON, but it would truncate code that itself contains markdown fences. Second, prefilling is one of the features newer models may reject, which is why this course pins its model version; on models without prefill support, your modern alternatives are structured-output features and tool-based extraction, covered later in the curriculum.
+
+Either way, the principle holds: constrain the output mechanically rather than asking nicely. That precise control over CLD's output format makes it far easier for you to plug Al-generated content into applications where clean, structured data is essential.
 
 ## Key takeaways
 
-- CLD's default packaging — fences plus explanation — breaks copy-paste UX and programmatic parsing.
+- CLD's default packaging — fences plus explanation — breaks copy-paste user experience and programmatic parsing.
 - Prefill an assistant message with the opening marker so the reply starts inside the content; set the closing marker as a stop sequence so generation ends before commentary.
 - Extend `chat` with a conditional `stop_sequences` parameter.
 - Strip and parse the result immediately to validate it at the boundary.

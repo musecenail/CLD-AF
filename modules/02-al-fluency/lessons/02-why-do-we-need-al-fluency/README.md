@@ -6,43 +6,53 @@
 
 This lesson explains what it means to be fluent with Al, why that fluency is worth developing deliberately rather than picking up by accident, and introduces the three ways people engage with Al — Automation, Augmentation, and Agency — that the rest of the framework is built on.
 
-## Why "just use it" is not enough
+## Why this matters more than it first appears
 
-Al systems have become easy to access and deceptively easy to use. You type a sentence; fluent, confident, well-formatted text comes back. That surface simplicity hides how much judgment good results actually require. The same system that drafts a strong project plan can invent a citation, flatten an important nuance, or produce work that sounds right and is subtly wrong for your audience. Whether you get the first kind of outcome or the second depends less on the model than on how you collaborate with it.
+Al is remarkably easy to start using. You type a sentence, and back comes text that is fluent, confident, and neatly formatted. That ease is deceptive, because it hides how much judgment good results actually require.
 
-That is the gap fluency fills. Without it, people tend to fall into one of two unproductive patterns. The first is over-trust: treating output as authoritative because it reads well, delegating tasks wholesale, and discovering errors only after they have propagated into decisions, documents, or code. The second is under-use: trying Al on a vague prompt, getting a generic result, concluding it is not useful for "real work," and missing the substantial leverage available to someone who briefs and steers well. Both patterns come from the same root — no deliberate model of how the collaboration should work.
+The same system that drafts a strong project plan for you can also invent a citation, flatten a nuance that mattered, or produce something that sounds right and is subtly wrong for your audience. Which of those outcomes you get depends less on the model than on how you collaborate with it. That gap — between what the system can do and what you reliably get from it — is exactly what fluency fills.
 
-Fluency is the deliberate alternative. It is a combination of practical skills, knowledge, insights, and values: skills for communicating and evaluating, knowledge of what these systems are and how they behave, insight into your own goals and standards, and values that govern what you will and will not hand over, publish, or claim. The lesson's definition is worth keeping in view: engaging with Al in ways that are **effective, efficient, ethical, and safe**. Each word does work. Effective means the outcome serves your actual goal. Efficient means the process does not waste your time or the model's effort. Ethical means the collaboration respects people and norms. Safe means foreseeable harms and errors are anticipated and contained.
+Without a deliberate approach, you will tend to fall into one of two patterns. The first is over-trust. The output reads well, so you treat it as authoritative, hand over tasks wholesale, and discover the errors only after they have spread into decisions, documents, or code. The second is under-use. You try a vague prompt, get a generic result, conclude that Al is not up to "real work," and miss the leverage available to someone who briefs and steers well.
 
-## Fluency as a durable asset
+Notice that both patterns spring from the same root: no considered model of how the collaboration should work. Fluency is the deliberate alternative.
 
-A second reason to develop fluency deliberately is durability. Specific techniques age quickly. A prompting pattern that works wonders on one model version may be unnecessary on the next, because the product absorbed it, or counterproductive, because the model changed. Interface features come and go. What does not age is the underlying collaboration competence: deciding what to delegate, describing intent clearly, judging output critically, and staying responsible for results. Those abilities compound across every new system you meet.
+## What it really means to be fluent
 
-There is also a compounding effect within your own work. Fluent collaborators get better output, which makes them willing to attempt more ambitious collaborations, which builds more judgment about where Al helps and where it does not. The reverse spiral exists too: poor early experiences lead to avoidance, which prevents the practice that would improve results. A framework breaks the bad spiral by making early attempts structured enough to succeed and instructive enough to learn from even when they do not.
+So what are you building? Think of fluency as a bundle of four things working together. You develop practical **skills**, such as communicating clearly and evaluating output. You build **knowledge** of what these systems are and how they behave. You gain **insight** into your own goals and standards, so you know what "good" looks like before you start. And you bring **values** that govern what you will and will not hand over, publish, or claim as your own.
 
-Finally, fluency matters because Al use is increasingly social and organizational, not just personal. Your Al-assisted work reaches colleagues, clients, students, and the public. Questions of disclosure, verification, bias, and accountability follow it. Being fluent includes being able to explain and defend how a piece of work was made — a professional competence, not merely a personal productivity hack.
+Put together, those four help you interact with Al in ways that are **effective, efficient, ethical, and safe** — the standard you met in the last lesson. It is worth pausing on each word, because each one does real work. Effective means the outcome serves your actual goal. Efficient means the process does not waste your time. Ethical means the collaboration respects people and the norms around the work. Safe means foreseeable errors and harms are anticipated and contained.
 
-## Three ways of engaging with Al
+There is also a durability argument for building this deliberately. Specific techniques age fast. A prompting pattern that works beautifully on one model version may be unnecessary on the next, because the product absorbed it, or counterproductive, because the model changed. Interface features come and go. What does not age is the underlying competence: deciding what to delegate, describing your intent clearly, judging output critically, and staying responsible for the result. Those abilities compound across every new system you meet.
 
-The lesson introduces three modes of engagement. They are not stages you graduate through; they are different shapes of collaboration, and most people will use all three, sometimes within a single project. Recognizing which mode you are in matters because each mode asks different things of you.
+They compound inside your own work, too: better collaboration brings better output, which invites more ambitious work, which builds more judgment. The reverse spiral — a poor early experience, then avoidance, then no practice — is just as real. A framework breaks it by making early attempts structured enough to succeed, and instructive when they do not.
 
-### Automation
+Finally, remember that your Al-assisted work rarely stays private. It reaches colleagues, clients, students, and sometimes the public, and questions of disclosure, verification, bias, and accountability travel with it. Being fluent includes being able to explain and defend how a piece of work was made. That is a professional competence, not just a personal productivity trick.
 
-In Automation, the Al completes specific tasks based on your instructions. You define the task; the system executes it. Summarize this document. Convert these notes into a table. Draft a first version of this email. Translate this paragraph. The human role is to specify clearly and check the result.
+## Three ways you can engage with Al
 
-Automation is the most familiar mode and the easiest to reason about, because the task boundary is explicit and the output is a discrete artifact you can inspect. Its risks are also clear: a poorly specified task gets executed faithfully in the wrong direction, and an unchecked output carries errors forward. Fluency in Automation mode means precise task definition and proportionate verification — checking in proportion to the stakes and to how likely the system is to err on that kind of task.
+Now for the second big idea in this lesson. There are three distinct ways people engage with Al, and recognizing which one you are in matters, because each asks something different of you. These are not stages you graduate through. You will likely use all three, sometimes within a single project.
 
-### Augmentation
+### Automation: you instruct, Al executes
 
-In Augmentation, you and the Al work as partners in thinking and execution. The process is iterative and conversational: you explore options together, react to drafts, push back, combine ideas, and gradually converge on something neither of you would have produced alone. Brainstorming a strategy, developing a story, working through a design trade-off, or refining an argument all fit here.
+In Automation, the Al completes specific tasks based on your instructions. You define the task; the system carries it out. Summarize this document. Turn these notes into a table. Draft a first version of this email. Translate this paragraph.
 
-Augmentation changes your role from specifier to steering partner. Your judgment is continuously in the loop, which is its strength: direction can change as you learn. It is also where a distinctive risk appears — the collaboration can drift. Because the model is agreeable and generative, an augmented session can wander into fluent but unexamined territory, or quietly adopt the model's framing of the problem instead of yours. Fluency here means steering deliberately: stating criteria, asking for alternatives and counterarguments, and periodically re-anchoring on the goal.
+This is probably the mode you know best, and it is the easiest to reason about. The task boundary is explicit, and what comes back is a discrete artifact you can inspect. Its risks are clear, too: a poorly specified task gets executed faithfully in the wrong direction, and an unchecked output carries its errors forward.
 
-### Agency
+So your job in this mode is twofold. Define the task precisely, and check the result in proportion to the stakes — and to how likely the system is to stumble on that kind of task.
 
-In Agency, you configure Al to work independently on your behalf. Instead of giving task-by-task instructions, you establish its knowledge, behavior patterns, boundaries, and goals, and it acts within that configuration — answering questions in your style, monitoring something and responding, carrying out multi-step work with tools. The human role shifts from instructing actions to designing the conditions under which actions happen.
+### Augmentation: you think and create together
 
-Agency offers the most leverage and demands the most care. Because you are not reviewing each step in real time, the quality of your setup — what the system knows, what it may and may not do, when it must escalate to a human — determines the quality and safety of everything it does. Fluency in Agency mode is largely design work done in advance, plus monitoring and adjustment over time.
+In Augmentation, you and the Al work as partners in thinking and execution. The process is iterative and conversational. You explore options together, react to drafts, push back, combine ideas, and gradually converge on something neither of you would have produced alone. Brainstorming a strategy, developing a story, working through a design trade-off, or refining an argument all fit here.
+
+Your role shifts from specifier to steering partner, with your judgment in the loop throughout. That lets you change direction as you learn — but it also invites drift. Because the model is agreeable and generative, a session can wander into fluent but unexamined territory, or quietly adopt the model's framing instead of yours. So steer on purpose: state your criteria, ask for alternatives and counterarguments, and re-anchor on your goal.
+
+### Agency: you configure, Al works independently
+
+In Agency, you configure Al to work independently on your behalf. Instead of issuing task-by-task instructions, you establish its knowledge, its behavior patterns, its boundaries, and its goals — and then it acts within that configuration. It might answer questions in your style, monitor something and respond, or carry out multi-step work with tools.
+
+Your role shifts again: from instructing actions to designing the conditions under which actions happen. This mode offers the most leverage, and it demands the most care. Because you are not reviewing each step in real time, the quality of your setup determines the quality and safety of everything the system does. What may it do, what must it never do, and when must it escalate to a human? Fluency in Agency mode is largely design work done in advance, plus monitoring and adjustment over time.
+
+Here is the three modes side by side:
 
 | Mode | Who drives | Your main job | Characteristic risk |
 | --- | --- | --- | --- |
@@ -50,11 +60,13 @@ Agency offers the most leverage and demands the most care. Because you are not r
 | Augmentation | Shared, iterative | Steering, criteria, judgment in the loop | Drift; adopting the model's framing uncritically |
 | Agency | Al acts within your configuration | Designing knowledge, behavior, and guardrails | Unreviewed actions at scale |
 
-## Why the modes matter for the framework
+## Why naming your mode helps
 
-The four competencies of the framework — Delegation, Description, Discernment, Diligence — apply in every mode, but their center of gravity shifts. In Automation, Description is mostly about the task and Discernment about the artifact. In Augmentation, Description becomes an ongoing conversation and Discernment a continuous steering signal. In Agency, Delegation and Diligence dominate: what you hand over, under what constraints, with what transparency and oversight.
+You might wonder why this distinction deserves a whole lesson. Here is why: the four competencies from the framework — Delegation, Description, Discernment, and Diligence — apply in every mode, but their center of gravity shifts.
 
-Naming the mode also prevents a common category error: judging one mode by another's standards. People sometimes complain that an automated task did not show initiative — but initiative was never delegated. Or they treat an agentic setup casually, as if it were a one-off prompt, when it will act repeatedly without review. Fluency begins with knowing which collaboration you are actually in.
+In Automation, your description is mostly about the task, and your discernment is about the artifact that comes back. In Augmentation, description becomes an ongoing conversation and discernment becomes a continuous steering signal. In Agency, delegation and diligence dominate: what you hand over, under what constraints, with what transparency and oversight.
+
+Naming your mode also protects you from judging one mode by another's standards — complaining that an automated task showed no initiative when initiative was never delegated, or treating an agentic setup like a one-off prompt when it will act repeatedly unreviewed. Fluency begins with knowing which collaboration you are in. Next, you will see the full 4D Framework and how it works across all three modes.
 
 ## Key takeaways
 

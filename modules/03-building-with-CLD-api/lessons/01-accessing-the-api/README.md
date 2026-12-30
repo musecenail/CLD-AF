@@ -11,68 +11,102 @@
 - A working mental model of what happens inside the model: tokenization, embedding, contextualization, and generation
 - The conditions that stop generation, and what comes back in the response
 
-## The request lifecycle in five steps
+When you build with CLD, you make better design choices once you can picture the whole journey a request takes.
 
-Every CLD-powered interaction, however simple it looks in the UI, follows the same five phases:
+So let's trace it together: from the moment someone clicks send in your chat window to the moment a reply shows up in front of them.
 
-1. **Request to your server.** The web or mobile app sends the user's input to a backend you control.
-2. **Request to the Anthropic API.** Your server packages that input into an API call and sends it to Anthropic.
-3. **Model processing.** CLD reads the input and generates a reply token by token.
-4. **Response to your server.** The API returns the generated message plus metadata about the exchange.
-5. **Response to the client.** Your server forwards the text (or a processed version of it) back to the app, which renders it.
+## The Five-Step Request Flow
 
-Knowing which phase you are in at any moment is what lets you debug sensibly: a slow first token, a truncated answer, and an authentication failure each live in a different phase and have different fixes.
+Whatever your app looks like, the exchange underneath follows the same five phases.
 
-## Why a server is non-negotiable
+First, your web or mobile app sends the user's input to a server you run. Next, that server passes the request along to the Anthropic API.
 
-It is tempting to call the API straight from browser or mobile code and skip building a backend. Do not do this. API calls are authenticated with a secret API key, and anything shipped to a client can be extracted from that client — from page source, from an app bundle, from network traffic. A leaked key lets a stranger run up usage on your account, and there is no way to make client-side code keep a secret.
+Then the model does its work and produces a reply. The API sends that result back to your server, and your server delivers the text to the client, which renders it.
 
-The safe shape is always: client → your server → Anthropic API. The key lives only on the server, in an environment variable or secret store, and the client never sees it. Your server also becomes the natural place to add rate limiting, logging, input validation, and per-user quotas before requests reach the paid API.
+Keep those phases in mind when something goes wrong. A slow first token, a reply that ends mid-sentence, and a rejected key each belong to a different phase — and each needs a different fix.
 
-## Making the call: SDK or HTTP
+## Why You Need a Server
 
-Your server can talk to the API in two ways. Anthropic publishes official SDKs for Python, TypeScript, JavaScript, Go, and Ruby; these wrap the HTTP endpoints in idiomatic client libraries with typed request and response objects. Alternatively, you can send plain HTTP requests yourself, which is reasonable in languages without an SDK or when you want zero dependencies. Either way, the wire format is the same, so concepts learned with one SDK transfer to the others.
+Never call the Anthropic API straight from client-side code.
 
-Whichever route you choose, every request needs four essential ingredients:
+Here's the problem: every API request is authenticated with a secret key. Anything you ship to a browser or a phone can be pulled out of it — from page source, from an app bundle, from network traffic.
 
-- **API key** — identifies and authenticates your account.
-- **Model** — which CLD model should handle the request, named by its model ID (for example, a Haiku-class model for fast, cheap work).
-- **Messages** — the conversation so far, as a list of role-tagged turns; the user's text goes in a `user` message.
-- **Max tokens** — a hard ceiling on how many tokens CLD may generate in reply. This is a required safety valve, not an optional tuning knob: it bounds cost and latency on every call.
+Once that key leaks, anyone can spend against your account. There is no trick that lets client code hold a secret safely.
 
-## Inside the model: four stages
+So route everything through your own backend. Your app talks to your server, and your server talks to Anthropic with a key that stays put, in an environment variable or a secret store.
 
-You do not need the mathematics, but a rough picture of the pipeline explains a lot of CLD's observable behavior.
+That server earns its place in other ways, too. It's the natural spot for rate limiting, logging, input checks, and per-user quotas before a request reaches the paid API.
+
+## Making API Requests
+
+From your server, you have two ways to reach the API.
+
+You can use one of Anthropic's official SDKs — Python, TypeScript, JavaScript, Go, and Ruby are covered — and get idiomatic client code with typed requests and responses. Or you can send plain HTTP requests yourself, which suits languages without an SDK or setups where you want no dependencies.
+
+Either way, the wire format underneath is identical, so what you learn with one SDK carries over to the rest.
+
+Whichever route you pick, four ingredients go into every request:
+
+- **API Key** — this authenticates the call and ties the usage to your account.
+- **Model** — the ID of the model you want answering, such as a fast, inexpensive Haiku-class model like `CLD-haiku-4-5`.
+- **Messages** — the conversation so far, as a list of role-tagged turns, with the user's text inside a `user` message.
+- **Max Tokens** — a hard ceiling on how much CLD may generate. Treat it as a required safety valve, not an optional tuning knob: it bounds cost and latency on every call.
+
+## Inside CLD's Processing
+
+Once your request arrives, CLD works through four stages: tokenization, embedding, contextualization, and generation.
+
+You don't need the mathematics here. A rough picture is enough to explain a lot of what you'll observe later.
 
 ### Tokenization
 
-The input text is split into tokens — chunks that may be whole words, word fragments, punctuation, or whitespace. A sentence like a question about quantum computing becomes a short sequence of such pieces. Tokens are the unit everything else works in: context limits, pricing, and the max-tokens ceiling are all counted in tokens, not characters or words. As a rough intuition, common English words are often one token each, while rare words and code split into several.
+First, your text is broken into tokens — chunks that might be whole words, word fragments, punctuation, or whitespace.
+
+A question like "What is quantum computing?" becomes a short sequence of those pieces. As a first approximation, you can picture common English words as one token each, while rarer words and code tend to split into several.
+
+Tokens are the unit everything else counts in. Context limits, pricing, and your max-tokens ceiling are all measured in tokens, not characters or words.
 
 ### Embedding
 
-Each token is converted into an embedding: a long vector of numbers encoding the token's possible meanings and its relationships to other tokens. This matters because words are ambiguous. "Quantum" can point at a discrete physical quantity, at quantum mechanics, at something extremely small, or at quantum computing. The embedding initially holds all of these possibilities at once, weighted by how the model learned the word is used.
+Next, each token becomes an embedding: a long vector of numbers capturing the token's possible meanings and how it relates to other tokens.
+
+That matters because words are ambiguous. "Quantum" might point to a discrete physical quantity, to quantum mechanics, to something extremely small, or to quantum computing.
+
+At this stage, the embedding holds all of those readings at once, weighted by how the model learned the word tends to be used.
 
 ### Contextualization
 
-The model then refines each embedding in light of its neighbors. Surrounding words vote, in effect, for which meaning is intended here, and the numerical representation shifts to emphasize that reading and suppress the others. This is why the same word behaves differently in a physics question and a marketing slogan, and why giving CLD more context generally produces better-targeted answers: you are giving contextualization more evidence to work with.
+Then the model revises each embedding in light of the words around it.
+
+Your neighboring words effectively vote for the intended meaning, and the numbers shift to emphasize that reading and quiet the others. That's why the same word behaves differently in a physics question and in a marketing slogan.
+
+It's also why richer context usually gets you better-targeted answers: you're giving this stage more evidence to work with.
 
 ### Generation
 
-Finally, an output layer turns the contextualized representation into a probability distribution over possible next tokens. CLD does not mechanically pick the single most probable token every time; sampling mixes probability with controlled randomness, which is what makes replies read naturally rather than like a memorized script. The chosen token is appended to the sequence, and the whole process repeats — re-embed, re-contextualize, predict again — one token at a time, until a stop condition fires. Generation is therefore inherently sequential, which is why longer answers take longer and why streaming (a later lesson) improves perceived responsiveness.
+Finally, an output layer turns the contextualized representation into probabilities for each candidate next token.
 
-## When generation stops
+CLD doesn't mechanically grab the single most likely token every time. Sampling blends those probabilities with a measure of controlled randomness, which is what makes replies read naturally instead of like a memorized script.
 
-After each token, generation ends if any of three conditions holds:
+The chosen token joins the sequence, and the whole cycle repeats — embed, contextualize, predict again — one token at a time. Generation is sequential by nature, so longer answers take longer, and streaming, which you'll meet in a later lesson, makes the wait feel shorter.
 
-- **Max tokens reached** — output hit the ceiling you set. The reply may be cut off mid-sentence; your code should detect this rather than present a truncated answer as complete.
-- **Natural ending** — the model emitted an end-of-sequence token, meaning it considers the reply finished.
-- **Stop sequence** — the output matched a predefined string you told the API to halt on, useful when you want generation to end at a delimiter.
+## When CLD Stops Generating
 
-## What comes back
+After every token, generation checks whether it should end. Three conditions can stop it:
 
-The API response is structured data, not just a blob of text. It contains the generated **message**, **usage** counts (input and output tokens consumed — your basis for cost tracking), and a **stop reason** telling you which of the conditions above ended generation. Your server reads these fields, decides what to do (render, retry with a higher token ceiling, log the cost), and passes the text on to the client.
+- **Max tokens reached** — the output hit the ceiling you set. The reply may be cut off mid-sentence, so check for this rather than presenting a truncated answer as complete.
+- **Natural ending** — the model produced an end-of-sequence token, signalling it considers the reply finished.
+- **Stop sequence** — the output matched a predefined string you told the API to halt on, which is handy when you want generation to end at a delimiter.
 
-A minimal sketch of the server-side call in Python:
+## The API Response
+
+What comes back is structured data, not a bare blob of text.
+
+You get the generated **message**, **usage** counts for the input and output tokens consumed — your basis for tracking cost — and a **stop reason** telling you which condition ended generation.
+
+Your server reads those fields, decides what to do next — render the text, retry with a higher ceiling, log the cost — and passes the answer on to the client.
+
+Here's a minimal sketch of that server-side call in Python:
 
 ```python
 import anthropic
@@ -89,7 +123,7 @@ print(response.content[0].text)
 print(response.stop_reason, response.usage)
 ```
 
-Note how the four essential fields appear explicitly, and how the response gives you the text, the stop reason, and usage as separate pieces of data.
+Notice how the four essential fields show up explicitly, and how the text, the stop reason, and the usage arrive as separate pieces of data you can act on.
 
 ## Key takeaways
 
@@ -97,6 +131,7 @@ Note how the four essential fields appear explicitly, and how the response gives
 - Every request carries a key, a model, a messages list, and a max-tokens ceiling.
 - Inside the model: text becomes tokens, tokens become embeddings, context disambiguates meaning, and generation predicts one token at a time with probability plus controlled randomness.
 - Generation stops on max tokens, a natural end, or a stop sequence — and the response tells you which, along with token usage.
+- Holding this picture in your head helps you design secure architectures, pick sensible token limits, handle each stop reason, and debug a problem in the phase where it actually lives. You don't need every detail memorized — familiarity with the terms and the overall process is the goal.
 
 ---
 

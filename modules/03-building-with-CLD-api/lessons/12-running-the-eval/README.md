@@ -11,35 +11,44 @@
 - `run_eval`: driving the whole dataset and collecting structured results
 - Loading `dataset.json`, running the pipeline, and reading the results — including why the first outputs are too verbose
 
-## The pipeline in outline
+Your evaluation dataset is ready, so now you build the pipeline that runs it. For each test case, you'll merge it with your prompt, send it to CLD, and grade what comes back.
 
-With a frozen dataset in hand, evaluation is a loop: take each test case, merge it into the prompt template, send it to CLD, grade the output, and collect the result. The lesson builds that loop as three nested functions, each with one job. The decomposition is worth copying even in larger systems, because it separates the three things that change independently: the prompt, the grading logic, and the orchestration.
+The workflow is simple to state: take your dataset of test cases, combine each one with your prompt template, send it to CLD for processing, then evaluate the output with a grader. The rest of this lesson turns that sentence into code.
 
-## `run_prompt`: one case through CLD
+## Building the core functions
 
-The innermost function owns the prompt template. It takes a test case, interpolates the task, and returns CLD's raw output:
+Your pipeline is three functions, each with one specific responsibility. That decomposition is worth copying even in larger systems, because it separates the three things that change independently: your prompt, your grading logic, and your orchestration.
+
+Start with the simplest one — the function that handles an individual prompt.
+
+## The `run_prompt` function
+
+This function takes a test case and merges it into your prompt template:
 
 ```python
 def run_prompt(test_case):
-    """Merge the prompt template with one test case and return CLD's reply."""
+    """Merge the prompt template with one test case; return CLD's reply."""
     prompt = f"""
     Please solve the following task:
     {test_case["task"]}
     """
     messages = []
     add_user_message(messages, prompt)
-    return chat(messages)
+    output = chat(messages)
+    return output
 ```
 
-Note that the template still contains no formatting instructions — nothing about returning only code, JSON, or a regex, and nothing forbidding explanation. CLD will therefore answer verbosely, wrapping artifacts in commentary. That is expected at this stage: the pipeline is being built and verified first, and prompt refinement comes after measurement exists to judge it. Keeping the prompt inside `run_prompt` means later iterations edit exactly one place.
+Notice how simple you're keeping the prompt. There are no formatting instructions at all — nothing about returning only code, JSON, or a regex, and nothing forbidding explanation. So expect CLD to return more verbose output than you need, wrapping artifacts in commentary.
 
-## `run_test_case`: one case, graded
+That's expected at this stage. You're building and verifying the pipeline first; prompt refinement comes once you have measurement to judge it by. And because the template lives inside `run_prompt`, later iterations edit exactly one place.
 
-The middle function runs a single case and packages the outcome:
+## The `run_test_case` function
+
+Next, the function that runs a single test case and grades the result:
 
 ```python
 def run_test_case(test_case):
-    """Run one test case and grade the result."""
+    """Run one test case through the prompt, then grade it."""
     output = run_prompt(test_case)
 
     # TODO: real grading goes here
@@ -52,11 +61,13 @@ def run_test_case(test_case):
     }
 ```
 
-The score is a hardcoded 10 — a placeholder, openly marked. This is a deliberate construction technique: stub the part you have not designed yet (grading, the subject of the next two lessons) so the rest of the pipeline can be exercised end to end today. The return shape, however, is final: every result carries the model's `output`, the original `test_case` that produced it, and a `score`. Keeping input and output together in one record is what makes later failure analysis possible; a bare list of scores would tell you the prompt is weak but not where.
+For now your score is a hardcoded 10 — a placeholder, openly marked. Grading is where you'll spend significant time in the next lessons, but stubbing it lets you exercise the whole pipeline end to end today. Don't design the grader before you know the plumbing works.
 
-## `run_eval`: the whole dataset
+The return shape, though, is final. Every result carries the model's `output`, the original `test_case` that produced it, and a `score`. Keeping input and output together in one record is what makes failure analysis possible later; a bare list of scores would tell you your prompt is weak, but not where.
 
-The outer function is a simple driver:
+## The `run_eval` function
+
+Finally, the function that coordinates the entire evaluation:
 
 ```python
 def run_eval(dataset):
@@ -68,29 +79,48 @@ def run_eval(dataset):
     return results
 ```
 
-Sequential, synchronous, and obvious — the right starting point. Each case waits for its API call before the next begins, which is slow but simple and debuggable. Parallelism and other optimizations come later, once correctness is established; optimizing a pipeline whose outputs you have not yet inspected is wasted effort.
+It processes every test case in your dataset and collects the results into a single list. Sequential, synchronous, and obvious — exactly the right starting point. Each case waits for its API call before the next begins, which is slow but simple and debuggable. Parallelism comes later, once correctness is established; optimizing a pipeline whose outputs you haven't inspected yet is wasted effort.
 
-## Running it
+## Running the evaluation
 
-Load the frozen dataset and execute:
+To execute your pipeline, load your frozen dataset and run it through your functions:
 
 ```python
 with open("dataset.json", "r") as f:
     dataset = json.load(f)
 
 results = run_eval(dataset)
+```
+
+The first time you run this, expect it to take some time. Even with CLD Haiku, a full dataset can take around 30 seconds, because each case is a separate request/response cycle. That latency is a real cost of evaluation, and it's why dataset size is a deliberate choice: more cases mean better statistics and slower, pricier iteration. You'll cover optimization techniques later.
+
+## Examining the results
+
+Your evaluation returns a structured JSON array, one object per test case. Print it to inspect what you got:
+
+```python
 print(json.dumps(results, indent=2))
 ```
 
-Expect the run to take a while — on the order of 30 seconds for a full dataset even on a fast model like Haiku, because each case is a separate request/response cycle. That latency is a real cost of evaluation and a reason dataset size is a deliberate choice, not an afterthought: more cases mean better statistics and slower, pricier iteration.
+Each result holds three pieces of information:
 
-## Reading the results
+- **output** — CLD's complete response
+- **test_case** — the original test case that was processed
+- **score** — the evaluation score, currently hardcoded
 
-The output is a JSON array with one object per case, each holding `output`, `test_case`, and `score`. Two observations stand out on the first run. First, the outputs are verbose: explanations and formatting surround the code, JSON, and regexes, exactly as the unadorned prompt invites. Against the application's requirement — artifact only, no commentary — these outputs would fail, and now that failure is visible in structured records rather than anecdote. Second, every score reads 10, which is meaningless until real grading replaces the stub. The pipeline faithfully transports data; it does not yet judge it.
+Look at the outputs and you'll see the problem right away: CLD's responses are quite verbose, with explanations and formatting surrounding the code, JSON, and regexes. Since you gave no formatting instructions, that's exactly the behavior your prompt invites — and against your application's requirement of artifact only, no commentary, these outputs would fail. Now that failure is visible in structured records instead of anecdote.
 
-That combination is precisely the intended state. The majority of what an evaluation system does — dataset handling, template merging, model calls, result collection — is now built and working. What remains is where the real design effort lives: better prompts, credible grading, and performance. The next lessons replace the hardcoded score, first with model-based grading and then with code-based grading.
+Meanwhile every score reads 10, which means nothing until real grading replaces the stub. Your pipeline faithfully transports data; it doesn't judge it yet.
 
-A final structural point: because each function has one responsibility, each can be tested and replaced independently. You can unit-test `run_prompt`'s template merging without grading, swap graders without touching generation, and later parallelize `run_eval` without changing either inner function. That separability is what lets this notebook-scale pipeline grow into a production evaluation system instead of being rewritten.
+## What you've accomplished
+
+At this point you've built the core evaluation pipeline. You can take your dataset, process it through CLD, and collect structured results. The major missing piece is grading — that hardcoded 10 needs to become actual evaluation logic.
+
+This pipeline is the foundation of most Al evaluation systems. It may look simple, but you've just built the majority of what an eval pipeline actually does. The complexity lives in the details: better prompts, sophisticated grading, and performance optimizations.
+
+One structural payoff to notice: because each function has one responsibility, you can test and replace each independently. Unit-test `run_prompt`'s template merging without grading, swap graders without touching generation, and later parallelize `run_eval` without changing either inner function. That's what lets this notebook-scale pipeline grow into a production system instead of being rewritten.
+
+Next, you dive into graders, which transform your hardcoded scores into meaningful evaluations of CLD's performance.
 
 ## Key takeaways
 

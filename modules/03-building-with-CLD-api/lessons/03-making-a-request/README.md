@@ -11,25 +11,29 @@
 - The structure of user and assistant messages
 - Sending a first request and extracting the generated text from the response object
 
-## Setting up the environment
+Your first request to the Anthropic API is simpler than it might look. Once your setup is in place, the structure is easy to follow.
 
-Two packages cover everything in this section: the official `anthropic` SDK, which wraps the API in a Python client, and `python-dotenv`, which loads environment variables from a local file so secrets stay out of code. In a Jupyter notebook you can install them inline:
+This lesson takes you through each step in Python, ending with CLD answering a prompt of yours.
+
+## Setting Up Your Environment
+
+Before you call the API, you need two things: the right packages installed, and your API key configured somewhere safe.
+
+The `anthropic` SDK wraps the API in a Python client, and `python-dotenv` loads environment variables from a local file so secrets stay out of your code. In a Jupyter notebook, install both inline:
 
 ```bash
 %pip install "anthropic<1" python-dotenv
 ```
 
-Pinning `anthropic<1` and using the model the course specifies (`CLD-haiku-4-5`) matters more than it might seem. The API evolves: newer SDK and model versions reject some settings that later lessons deliberately teach — the lesson names `temperature` and prefilled assistant messages as examples. If you substitute the newest model "to be current," some exercises will fail for reasons unrelated to what you are learning. Match the course versions while learning; upgrade deliberately afterward, reading the migration notes as you go.
-
-Next, create a `.env` file beside your notebook or script:
+Next, create a `.env` file in the same directory as your notebook and put your key in it:
 
 ```bash
 ANTHROPIC_API_KEY=sk-ant-...
 ```
 
-This keeps the key out of your source files and therefore out of anything you might commit, share, or screenshot. The companion rule is absolute: add `.env` to `.gitignore` before your first commit, not after. A key that reaches a public repository must be treated as compromised and revoked.
+This keeps the key out of your source files, and therefore out of anything you might commit, share, or screenshot. The companion rule is absolute: add `.env` to your `.gitignore` before your first commit, not after. A key that reaches a public repository has to be treated as compromised and revoked.
 
-Loading the key and building the client takes three lines:
+Now load those variables and build your client:
 
 ```python
 from dotenv import load_dotenv
@@ -42,26 +46,34 @@ client = Anthropic()          # finds ANTHROPIC_API_KEY automatically
 model = "CLD-haiku-4-5"    # keep this model for the whole course
 ```
 
-Note what is absent: the key never appears in code. `Anthropic()` reads `ANTHROPIC_API_KEY` from the environment, so the same script runs unchanged on a laptop, a CI runner, or a server — only the source of the environment variable differs. Keeping the model ID in one variable is equally deliberate: when you later compare models or upgrade, there is exactly one place to change.
+Notice what isn't there: the key never appears in code. `Anthropic()` reads `ANTHROPIC_API_KEY` from the environment, so the same script runs unchanged on a laptop, a CI runner, or a server — only where the variable comes from differs.
 
-## The create function and its three required parameters
+Keeping the model ID in one variable is just as deliberate. When you later compare models or upgrade, there's exactly one place to change.
 
-Nearly everything in this course goes through one call: `client.messages.create()`. Three parameters are required:
+And do keep this model and package version for the whole course. The API evolves, and newer SDKs and models reject some settings that later lessons deliberately teach — `temperature` and prefilled assistant messages are the examples to watch. Swap in the newest model "to be current" and some exercises will fail for reasons that have nothing to do with what you're learning. Match the course versions while you learn; upgrade deliberately afterward, reading the migration notes as you go.
 
-- **`model`** — the ID of the CLD model that should answer. Model choice trades capability against speed and cost; a Haiku-class model is fast and inexpensive, which suits learning and high-volume simple tasks.
-- **`max_tokens`** — a safety ceiling on how many tokens CLD may generate. It is a limit, not a target: CLD writes what the reply needs and stops naturally, but if generation reaches the ceiling it halts there, possibly mid-sentence. Set it generously enough for the expected answer (1000 tokens is a comfortable default for short replies) while remembering it also bounds worst-case cost and latency.
-- **`messages`** — the conversation you are sending, as a list of message dictionaries described next.
+## The Create Function
 
-Optional parameters — system prompts, temperature, tools, and more — layer on top of these three in later lessons. If a request is malformed, one of the three required pieces is the first place to look.
+Almost everything in this course goes through one call: `client.messages.create()`. It requires three parameters:
 
-## Understanding messages
+- **model** — the ID of the CLD model you want answering. Model choice trades capability against speed and cost; a Haiku-class model is fast and inexpensive, which suits learning and high-volume simple tasks.
+- **max_tokens** — a safety limit on response length, not a target.
+- **messages** — the conversation history you're sending to CLD.
 
-The `messages` list models a conversation, much like the transcript of a chat application. There are two roles:
+That middle one deserves a moment. Set `max_tokens` to 1000 and CLD stops after 1000 tokens even if it has more to say, possibly mid-sentence. But it never tries to reach the limit — it writes what the reply needs and stops naturally well before the ceiling.
 
-- **User messages** (`"role": "user"`) — content you send to CLD: questions, instructions, documents, data.
-- **Assistant messages** (`"role": "assistant"`) — replies CLD has generated. You include past assistant turns when continuing a conversation, so CLD can see what it already said.
+So set it generously enough for the answer you expect — 1000 is a comfortable default for short replies — while remembering it also bounds your worst-case cost and latency.
 
-Each message is a dictionary with `role` and `content`. For a first request, the list holds a single user message:
+Optional parameters layer on top of these three in later lessons: system prompts, temperature, tools, and more. If a request comes back malformed, one of the required three is the first place to look.
+
+## Understanding Messages
+
+Your `messages` list represents the conversation between you and CLD, much like the transcript of a chat app. There are two kinds of message:
+
+- **User messages** — content you send to CLD: questions, instructions, documents, data.
+- **Assistant messages** — replies CLD has generated. You include past assistant turns when you continue a conversation, so CLD can see what it already said.
+
+Each message is a dictionary with a `role` — `"user"` or `"assistant"` — and `content`, the actual text. For a first request, your list holds a single user message:
 
 ```python
 messages = [
@@ -69,11 +81,11 @@ messages = [
 ]
 ```
 
-This list *is* the conversation state. The API itself is stateless — it remembers nothing between calls — so whatever context CLD needs must be present in the list you send. That single fact explains most of the next lesson on multi-turn conversations.
+That list *is* the conversation state. The API itself is stateless and remembers nothing between calls, so whatever context CLD needs has to be present in what you send. That one fact explains most of the next lesson.
 
-## Making the first request
+## Making Your First Request
 
-Putting the pieces together:
+Here's the complete call, putting the pieces together:
 
 ```python
 message = client.messages.create(
@@ -85,26 +97,30 @@ message = client.messages.create(
 )
 ```
 
-When this runs, the SDK sends the request to Anthropic, CLD generates a reply, and the call returns a response object containing the generated content plus metadata: which model answered, why generation stopped, and how many tokens were consumed on each side.
+When you run this, the SDK sends your request to Anthropic, CLD generates a reply, and you get back a response object holding the generated content plus metadata: which model answered, why generation stopped, and how many tokens each side consumed.
 
-## Extracting the response text
+## Extracting the Response
 
-The response object carries a lot of information, but usually you want the text. The generated content arrives as a list of content blocks — for a plain text reply, one text block — so the answer is:
+The response object carries a lot of information, but usually you just want the generated text:
 
 ```python
 message.content[0].text
 ```
 
-which yields a clean string such as a one-sentence definition of quantum computing in terms of superposition, entanglement, and qubits. Two habits are worth forming now. First, check `message.stop_reason` when output looks truncated: if it reports the token ceiling, raise `max_tokens` rather than blaming the prompt. Second, glance at `message.usage` while developing; input and output token counts are how you learn what your prompts actually cost, and surprises there usually mean a prompt is carrying more context than you realized.
+That gives you a clean, readable string — for this prompt, a one-sentence definition of quantum computing in terms of superposition, entanglement, and qubits.
 
-Also note the content-block structure rather than treating the response as a bare string. Later features — tool calls, citations, thinking blocks — arrive as additional block types in that same list, and code that iterates blocks by type survives those additions, while code that assumes `[0].text` forever eventually breaks.
+Two habits are worth forming right now. First, check `message.stop_reason` when output looks truncated: if it reports the token ceiling, raise `max_tokens` instead of blaming your prompt. Second, glance at `message.usage` while you develop. Input and output token counts show you what your prompts actually cost, and a surprise there usually means a prompt is carrying more context than you realized.
+
+Also, take note of the content-block structure rather than treating the response as a bare string. Later features — tool calls, citations, thinking blocks — arrive as additional block types in that same list. Code that iterates blocks by type survives those additions; code that assumes `[0].text` forever eventually breaks.
+
+With these basics in place, you can start experimenting with different prompts and building more complex interactions.
 
 ## Common first-request failures
 
-- **Authentication errors** mean the key is missing, wrong, or not loaded — confirm `load_dotenv()` ran before creating the client and that `.env` sits where the process starts.
+- **Authentication errors** mean the key is missing, wrong, or not loaded — confirm `load_dotenv()` ran before you created the client and that `.env` sits where the process starts.
 - **Billing errors** with a valid key point back to Console credit, covered in the previous lesson.
 - **Truncated answers** point to `max_tokens`.
-- **Parameter rejection** on settings like `temperature` usually means the model or SDK version drifted from the course pins.
+- **Parameter rejection** on settings like `temperature` usually means your model or SDK version drifted from the course pins.
 
 ## Key takeaways
 

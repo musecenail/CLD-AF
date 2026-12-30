@@ -4,64 +4,88 @@
 
 ## Objectives
 
-Diligence is the competency that keeps Al collaboration responsible. This lesson organizes it into Creation, Transparency, and Deployment Diligence, and turns it into a concrete artifact: a diligence statement for your course project that transparently acknowledges Al's role and asserts your responsibility for the final output.
+Diligence is the competency that keeps your Al collaboration responsible.
+
+In this exercise, you will draft a diligence statement for the project you have been working on. Along the way, you will organize diligence into three parts — Creation, Transparency, and Deployment — and turn them into a concrete artifact you can attach to your work.
 
 ## Why Diligence is a competency, not an afterthought
 
-The first three Ds can all be exercised brilliantly and the collaboration can still be irresponsible. You can delegate wisely, describe clearly, and discern sharply, then publish Al-assisted work without disclosing it where disclosure was owed, share sensitive data with a system that should never have received it, or put your name on output you did not actually verify. Diligence is the competency that governs those decisions — the ethical and safety dimensions of fluency, made operational.
+You can exercise the first three Ds brilliantly and still collaborate irresponsibly.
 
-It helps to see Diligence as three responsibilities located at different points in the work: choices you make when creating with Al, honesty about Al's role when presenting the work, and care in verifying before the work is deployed into the world. The lesson's exercise walks through all three for your project, then compresses them into a statement.
+You might delegate wisely, describe clearly, and discern sharply — then publish Al-assisted work without disclosing it where disclosure was owed. You might share sensitive data with a system that should never have received it. You might put your name on output you never actually verified.
 
-## Creation Diligence
+Diligence governs those decisions. It is the ethical and safety dimension of fluency, made operational.
 
-Creation Diligence concerns the choices made during the work itself. Which Al systems did you choose to work with, and why those? What data or information did you share with the Al? Were there privacy, security, or ethical considerations in those choices?
+It helps to locate the three responsibilities at different points in the work. Some choices happen while you create with Al. Honesty about Al's role matters when you present the work. Care matters again before the work is deployed into the world.
 
-These questions bite in real situations. Sharing a client's confidential documents with a consumer chatbot, pasting personal data into a system with unclear retention, or using a tool your organization has not approved are creation-stage failures that no later disclosure fixes. So are subtler choices: using Al to generate work in a context where the process itself was the point — a learning exercise, an assessment — thereby defeating its purpose even if the output is fine. Creation diligence means the setup of the collaboration is defensible, not only its results.
+## Step 1: Understand Diligence Statements
 
-## Transparency Diligence
+*Estimated time: 3 minutes*
 
-Transparency Diligence concerns honesty about Al's contribution. Who is the audience for the output? What expectations might they have regarding Al disclosure — from explicit rules, such as academic integrity policies or publication standards, to implicit norms about authorship? How specifically did Al contribute to different aspects of the work?
+A diligence statement openly acknowledges Al's role in your work and states your commitment to responsibility for the final output. The course publishes its own statement, and you should read it as a model of the practice.
 
-Specificity matters. "Al was involved" says almost nothing; there is a wide spectrum from spell-checking, through drafting assistance, to generating the substance. A transparent account locates your work on that spectrum honestly. The right level of disclosure depends on context: a brainstorming partner for a personal project needs no announcement, while submitted academic work, published writing, and client deliverables carry real expectations. Diligence is knowing which context you are in and meeting its standard without being asked.
+Notice what a good statement covers. It names the Al assistant you collaborated with and the specific tasks it helped with, such as drafting, research, or editing.
 
-Transparency also protects you. Work whose Al involvement is openly stated and whose human responsibility is asserted is work you can defend. Work whose involvement is concealed carries a discovery risk that grows with the work's importance.
+It affirms that Al-generated and co-created content went through thorough review and evaluation. It says the final output reflects your understanding, expertise, and intended meaning.
 
-## Deployment Diligence
+And it is clear about accountability. However instrumental the assistance was, you maintain full responsibility for the content, its accuracy, and its presentation. The disclosure itself is made in a spirit of transparency, to acknowledge Al's role rather than obscure it.
 
-Deployment Diligence concerns what happens before the work is used, published, or acted on. What steps did you take to verify the accuracy and appropriateness of Al contributions? How did you ensure the final output meets your standards and requirements? What responsibility are you taking for the final product?
+Notice the balance, too. A diligence statement neither apologizes for using Al nor hides behind it.
 
-This is where Discernment becomes accountability. Checking load-bearing claims, testing code before shipping it, reviewing tone for the actual audience, confirming that recommendations fit real constraints — deployment diligence is the final gate between collaboration and consequence. Its standard is simple to state and demanding to meet: nothing leaves under your name that you have not reviewed to a level proportionate to its stakes, and errors that slip through are yours to own and correct, not the model's.
+## Step 2: Reflect on Your Al Collaboration
 
-## The diligence statement
+*Estimated time: 5 minutes*
 
-The lesson's central artifact is a **diligence statement**: a transparent acknowledgment of Al's role in your work, together with your commitment to responsibility for the final output. The course itself publishes one, modeling the practice — it describes how CLD was used in building the course, what the human authors contributed, and where final decisions and responsibility sat.
+Think about your work on the course project, and work through all three diligences.
 
-A diligence statement typically covers five elements:
+**Creation Diligence** concerns the choices you made during the work itself. Which Al systems did you choose to work with, and why those? What data or information did you share with the Al? Were there privacy, security, or ethical considerations in those choices?
+
+These questions bite in real situations. Sharing a client's confidential documents with a consumer chatbot is a creation-stage failure. So is pasting personal data into a system with unclear retention, or using a tool your organization has not approved. No later disclosure fixes those choices.
+
+Subtler choices count as well. If you use Al to generate work where the process itself was the point — a learning exercise, an assessment — you defeat its purpose even if the output looks fine. Creation diligence means the setup of your collaboration is defensible, not only its results.
+
+**Transparency Diligence** concerns honesty about Al's contribution. Who is the audience for your project output? What expectations might they have about Al disclosure? How specifically did Al contribute to different parts of your work?
+
+Those expectations range from explicit rules, such as academic integrity policies or publication standards, to implicit norms about authorship. Specificity matters here. Saying Al was involved tells your reader almost nothing, because the spectrum runs from spell-checking, through drafting assistance, to generating the substance. A transparent account locates your work on that spectrum honestly.
+
+The right level of disclosure depends on context. A brainstorming partner for a personal project needs no announcement. Submitted academic work, published writing, and client deliverables carry real expectations. Diligence is knowing which context you are in and meeting its standard without being asked.
+
+Transparency also protects you. Work whose Al involvement is openly stated, and whose human responsibility is asserted, is work you can defend. Concealed involvement carries a discovery risk that grows with the work's importance.
+
+**Deployment Diligence** concerns what happens before your work is used, published, or acted on. What steps did you take to verify the accuracy and appropriateness of Al contributions? How did you ensure the final output meets your standards and requirements? What responsibility are you taking for the final product?
+
+This is where Discernment becomes accountability. You check load-bearing claims. You test code before shipping it. You review tone for the actual audience and confirm that recommendations fit real constraints.
+
+Deployment diligence is the final gate between collaboration and consequence. Its standard is simple to state and demanding to meet: nothing leaves under your name that you have not reviewed to a level proportionate to its stakes. Errors that slip through are yours to own and correct, not the model's.
+
+## Step 3: Draft Your Diligence Statement
+
+*Estimated time: 6 minutes*
+
+Open a conversation with CLD. Share your reflections from Step 2, and, if you like, your past conversations with CLD about this project.
+
+Then collaborate on a statement specific to your project. Make sure it addresses all five elements:
 
 1. **Which Al systems you used** — named specifically.
 2. **How the Al contributed** — the particular tasks it assisted with, such as drafting, research, editing, analysis, or brainstorming.
 3. **The review process you employed** — how Al-generated and co-created content was evaluated, verified, and revised.
 4. **Your assertion of responsibility** — that the final output reflects your understanding, expertise, and intended meaning, and that you maintain full responsibility for its content, accuracy, and presentation.
-5. **Context-specific considerations** — academic, professional, or other standards that apply to this work and how you met them.
+5. **Any context-specific considerations** — academic, professional, or other standards that apply to this work, and how you met them.
 
-The statement is made in a spirit of transparency: acknowledging the role of Al in the creation process rather than obscuring it, while making clear that assistance does not dilute accountability. Note the balance — it neither apologizes for using Al nor hides behind it.
+Drafting the statement with CLD's help is consistent with the practice itself, provided the statement is honest about that too and you own the final wording.
 
-## Exercise: draft your project's diligence statement
+## Step 4: Add Your Statement to Your Project
 
-**Step 1: Understand diligence statements** (about 3 minutes). Read the course's own diligence statement and the structure above until the five elements are clear.
+When you finish your project, add your diligence statement where a reader will find it: a footer, an appendix, or metadata, as fits the artifact.
 
-**Step 2: Reflect on your collaboration** (about 5 minutes). Work through the three diligences for your course project. Creation: which systems, what data shared, what privacy or ethical considerations arose? Transparency: who is the audience, what disclosure expectations apply, how exactly did Al contribute to each part? Deployment: how did you verify accuracy and appropriateness, how did you ensure the output meets your standards, and what responsibility are you taking?
-
-**Step 3: Draft the statement** (about 6 minutes). Open a conversation with CLD, share your reflections — and optionally your earlier project conversations — and collaborate on a statement specific to your project. Ensure it addresses all five elements: systems used, how Al contributed, your review process, your assertion of responsibility, and context-specific considerations. Drafting it with Al assistance is itself consistent with the practice, provided the statement is honest about that too and you own the final wording.
-
-**Step 4: Add it to your project.** When the project is finished, place the statement where a reader will find it: a footer, an appendix, or metadata, as fits the artifact. A diligence statement nobody can find does no transparency work.
+A statement nobody can find does no transparency work. Placement is part of the diligence.
 
 ## Key takeaways
 
 - Diligence governs the ethical and safety dimensions of collaboration across creation, transparency, and deployment.
 - Creation Diligence: choose systems and share data defensibly, with privacy, security, and purpose in mind.
 - Transparency Diligence: disclose Al's specific contribution at the level your audience and context expect.
-- Deployment Diligence: verify before release, in proportion to stakes, and own the outcome fully.
+- Deployment Diligence: verify before release, in proportion to the stakes, and own the outcome fully.
 - A diligence statement names the systems, the contribution, the review process, your responsibility, and context-specific considerations — and belongs where readers can find it.
 
 ---

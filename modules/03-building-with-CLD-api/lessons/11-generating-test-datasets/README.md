@@ -11,21 +11,23 @@
 - The `generate_dataset()` function: a meta-prompt with an example output format, plus prefill and stop sequence to get parseable JSON
 - Saving the dataset to `dataset.json` for the evaluation run
 
-## Setup note
+Before you start, grab `notebooks.zip` from the Downloads section at the end of the lesson and unzip it. Put `001_prompt_evals.ipynb` in the same folder as your `.env` file.
 
-The lesson works in a Jupyter notebook (`001_prompt_evals.ipynb` from the course downloads) placed beside your `.env` file, with the pinned SDK installed (`anthropic<1` plus `python-dotenv`) and the kernel restarted afterward. The helpers from Section 1 — `add_user_message`, `add_assistant_message`, and `chat` with system, temperature, and stop-sequence support — are reused as-is.
+The notebook needs an older Anthropic Python SDK. Run `%pip install "anthropic<1" python-dotenv` in a new cell, then restart the kernel.
 
-## The goal: clean AWS code output
+Building your own prompt evaluation workflow begins with two things: a prompt worth testing, and test data that shows you how it performs. In this lesson you set up an evaluation for a prompt that helps users write AWS-specific code.
 
-The example application helps users write AWS-specific artifacts in three formats:
+## Setting up the goal
 
-- **Python code** — for example, a function that pulls the account ID out of an ARN
-- **JSON configuration files** — policies, rules, and similar structured documents
-- **Regular expressions** — patterns for matching AWS identifiers and log lines
+Your prompt needs to help users produce three kinds of output for AWS work:
 
-The defining requirement is cleanliness: the reply must be *only* the code, JSON, or regex — no explanations, headers, or footers — because the output is meant to be copied or consumed directly. That requirement is what makes this a good evaluation subject: "did it return only the artifact?" is checkable, and failures are obvious.
+- Python code
+- JSON configuration files
+- Regular expressions
 
-The starting prompt, version 1, is deliberately plain:
+Here's the catch: when someone asks for help, you want back clean output in one of those formats — no extra explanations, no headers, no footers. The reply should be the artifact itself, ready to copy or consume directly. That requirement is also what makes this a good evaluation subject, because "did it return only the artifact?" is something you can check.
+
+Your starting point, prompt version 1, is deliberately plain:
 
 ```python
 prompt = f"""
@@ -34,11 +36,13 @@ Please provide a solution to the following task:
 """
 ```
 
-It says nothing about format or commentary, so it will likely score poorly on the cleanliness requirement. That is fine — its job is to be the measured baseline that later versions improve on.
+Notice what it doesn't say: nothing about format, nothing about commentary. Expect it to score poorly on cleanliness. That's fine — its job is to be the baseline you measure later versions against.
 
-## What an eval dataset looks like
+## Creating an evaluation dataset
 
-The dataset is a list of inputs to feed the prompt template. Here it is a JSON array of objects, each with a single `task` property describing something CLD should accomplish:
+Your evaluation dataset holds the inputs you'll feed into your prompt. For every pairing of prompt and input, you run the prompt and look at what comes back.
+
+Shape your dataset as an array of JSON objects. Each object carries a `"task"` property describing what you want CLD to accomplish:
 
 ```json
 [
@@ -48,32 +52,69 @@ The dataset is a list of inputs to feed the prompt template. Here it is a JSON a
 ]
 ```
 
-Each record, merged into the prompt template, becomes one evaluation case whose output will be graded. You can write these records by hand — best when you have real production inputs — or generate them automatically. Generation is faster and often more diverse than what one developer brainstorms, and since dataset creation is bulk work with modest quality demands, it is a perfect job for a fast, inexpensive model such as Haiku rather than the full-strength model you evaluate with.
+You have two ways to build this list. You can write the cases by hand, which is best when you have real production inputs. Or you can have CLD generate them for you, which is faster and often more varied than what you'd brainstorm alone.
 
-## Generating the dataset with CLD
+Since you're only generating test data, this is a perfect place to reach for a faster model like Haiku instead of the full CLD model. Dataset creation is bulk work with modest quality demands, so don't pay full price for it.
 
-The generation function sends CLD a meta-prompt: a prompt whose output is test data for another prompt. A well-formed meta-prompt specifies the domain (AWS tasks), the output types (Python, JSON, or regex), the exact JSON shape with an example, and constraints that keep cases gradeable — each task solvable by a single function, a single JSON object, or a single regex, without requiring much code. It also states how many objects to produce; the lesson generates three to keep the example quick and cheap.
+## Generating test data with code
+
+First, bring in your helper functions for talking to CLD — the same ones from Section 1:
 
 ```python
+def add_user_message(messages, text):
+    messages.append({"role": "user", "content": text})
+
+def add_assistant_message(messages, text):
+    messages.append({"role": "assistant", "content": text})
+
+def chat(messages, system=None, temperature=1.0, stop_sequences=[]):
+    params = {
+        "model": model,
+        "max_tokens": 1000,
+        "messages": messages,
+        "temperature": temperature,
+    }
+    if system:
+        params["system"] = system
+    if stop_sequences:
+        params["stop_sequences"] = stop_sequences
+    response = client.messages.create(**params)
+    return response.content[0].text
+```
+
+Now write the function that generates your dataset. The prompt inside it is a meta-prompt: a prompt whose output is test data for another prompt. Notice how much it specifies — the domain (AWS tasks), the output types (Python, JSON, or regex), the exact JSON shape with an example, constraints that keep each case gradeable, and how many objects to produce:
+
+````python
 import json
 
 def generate_dataset():
     prompt = """
-    Create test cases for evaluating a prompt that produces Python, JSON,
-    or regular expressions for AWS-related tasks.
+    Build an evaluation dataset for testing prompts. The prompts under
+    test produce Python, JSON, or regular expressions for AWS-related
+    work. Return an array of JSON objects, each one a task that takes
+    Python, JSON, or a regex to complete.
 
-    Return a JSON array of objects, each with one "task" field describing
-    something that can be completed with a single Python function, a single
-    JSON object, or a single regex. Keep each task small.
-
-    Example shape:
+    Example output:
+    ```json
     [
-      {"task": "Description of the task"}
+      {"task": "Description of task"},
+      ...additional
     ]
+    ```
 
-    Generate 3 objects.
+    * Keep each task solvable with one Python function, one JSON
+      object, or one regex
+    * Keep each task small — not much code should be needed
+
+    Please generate 3 objects.
     """
+````
 
+Three cases is small, but it keeps your example quick and cheap while you verify the pipeline. You'll scale up later.
+
+To parse the reply as JSON, reuse the structured-data technique from Section 1: prefill the assistant turn with an opening fence and stop on the closing one.
+
+```python
     messages = []
     add_user_message(messages, prompt)
     add_assistant_message(messages, "```json")
@@ -81,20 +122,37 @@ def generate_dataset():
     return json.loads(text)
 ```
 
-Note the reuse of the structured-data technique from Section 1: prefilling the assistant turn with an opening ```` ```json ```` fence and stopping on the closing fence yields bare JSON that `json.loads` can parse directly. Evaluation infrastructure is itself an application of the same prompting mechanics — a good sign the techniques compose.
+That leaves you with bare JSON that `json.loads` handles directly. Your evaluation infrastructure is itself an application of the same prompting mechanics — a good sign the techniques compose.
 
-Running it returns three task objects spanning the target formats — a Python function task, a JSON configuration task, and a regex task, all AWS-flavored. Before trusting a generated dataset, read it: check that tasks are in scope, solvable as specified, and varied rather than three rewordings of one idea. Generation is a draft, and a quick human pass is cheap insurance against evaluating on nonsense. For a production dataset you would also scale up the count — three cases demonstrate the pipeline; dozens to hundreds make scores meaningful — and consider seeding generation with categories or difficulty levels so coverage is deliberate rather than accidental.
+## Testing the dataset generation
+
+Run your function and look at what you get:
+
+```python
+dataset = generate_dataset()
+print(dataset)
+```
+
+You should see three different test cases spanning your target outputs — a Python function task, a JSON configuration task, and a regex task, all AWS-flavored.
+
+Before you trust a generated dataset, read it. Check that the tasks are in scope, solvable as specified, and genuinely varied rather than three rewordings of one idea. Treat generation as a draft; a quick human pass is cheap insurance against evaluating on nonsense.
+
+For a production dataset you'd also raise the count — three cases demonstrate the pipeline, but dozens to hundreds make scores meaningful — and consider seeding generation with categories or difficulty levels so coverage is deliberate rather than accidental.
 
 ## Saving the dataset
 
-Persist the dataset to disk so every evaluation run uses identical cases:
+Once you have your dataset, save it to a file so you can load it again during evaluation:
 
 ```python
 with open("dataset.json", "w") as f:
     json.dump(dataset, f, indent=2)
 ```
 
-Saving is not bookkeeping trivia; it is what makes scores comparable. If the dataset were regenerated for each prompt version, score changes could reflect easier or harder cases rather than a better prompt. A frozen `dataset.json`, versioned alongside the prompt, turns evaluation into a controlled experiment. When you later expand the dataset, do it explicitly and re-baseline, rather than letting it drift silently.
+That creates `dataset.json` beside your notebook, holding your list of tasks ready for prompt evaluation.
+
+Saving is not bookkeeping trivia; it's what makes your scores comparable. If you regenerated cases for each prompt version, a score change might just mean easier or harder tests, not a better prompt. A frozen `dataset.json`, versioned alongside your prompt, turns evaluation into a controlled experiment. When you expand the dataset later, do it explicitly and re-baseline instead of letting it drift.
+
+With that foundation in place, you have a systematic way to generate test data and measure how your prompts perform across different kinds of AWS coding tasks.
 
 ## Key takeaways
 
