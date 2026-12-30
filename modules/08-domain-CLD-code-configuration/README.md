@@ -202,6 +202,19 @@ Every one is a placement decision, fixable by a human: the tool-design lesson, o
 - Refine with examples, test-driven loops, the interview pattern, and feedback batched by whether problems interact.
 - In CI/CD: `-p` for non-interactive runs, structured JSON output for machine consumption, project context via `CLD.md`, independent review, and prior-findings memory to prevent duplicate noise.
 
+## Lessons
+
+Full per-task-statement treatment, one file each:
+
+| Lesson | Title | Focus |
+| --- | --- | --- |
+| 1 | [3.1 Configure CLD.md files: hierarchy, scoping, and modular organization](lessons/01-3-1-CLD-md-hierarchy/README.md) | Placement test across user/project/directory levels, imports and rules, diagnosing with `/memory` |
+| 2 | [3.2 Create and configure custom slash commands and skills](lessons/02-3-2-slash-commands-and-skills/README.md) | Always-loaded vs. on-demand, command templates, skill frontmatter and triggering |
+| 3 | [3.3 Apply path-specific rules for conditional convention loading](lessons/03-3-3-path-specific-rules/README.md) | Glob-scoped conventions for file types scattered across the tree |
+| 4 | [3.4 Determine when to use plan mode vs. direct execution](lessons/04-3-4-plan-mode-vs-direct-execution/README.md) | Commitment cost, the five decision dimensions, phased plan-execute-checkpoint rhythm |
+| 5 | [3.5 Apply iterative refinement techniques for progressive improvement](lessons/05-3-5-iterative-refinement/README.md) | Examples, test-driven loops, the interview pattern, feedback batching |
+| 6 | [3.6 Integrate CLD Code into CI/CD pipelines](lessons/06-3-6-CLD-code-in-cicd/README.md) | Headless runs, structured findings, independent review with prior-findings memory |
+
 ---
 
 **Next module:** [Module 9: Domain 4 — Prompt Engineering & Structured Output](../09-domain-prompt-engineering-structured-output/README.md)

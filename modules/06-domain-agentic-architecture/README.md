@@ -184,4 +184,18 @@ Each one is a place where a decision lived in the wrong layer.
 - Sessions can resume and fork, but only with honest handling of staleness.
 - **Judgment in the model, guarantees in the code.**
 
+## Lessons
+
+Full per-task-statement treatment, one file each:
+
+| Lesson | Task statement | File |
+|--------|---------------|------|
+| 1 | 1.1 Agentic loops | [lessons/01-1-1-agentic-loops](lessons/01-1-1-agentic-loops/README.md) |
+| 2 | 1.2 Multi-agent orchestration | [lessons/02-1-2-multi-agent-orchestration](lessons/02-1-2-multi-agent-orchestration/README.md) |
+| 3 | 1.3 Subagent invocation and context passing | [lessons/03-1-3-subagent-invocation-context](lessons/03-1-3-subagent-invocation-context/README.md) |
+| 4 | 1.4 Enforcement and human handoff | [lessons/04-1-4-enforcement-human-handoff](lessons/04-1-4-enforcement-human-handoff/README.md) |
+| 5 | 1.5 Agent SDK hooks | [lessons/05-1-5-agent-sdk-hooks](lessons/05-1-5-agent-sdk-hooks/README.md) |
+| 6 | 1.6 Task decomposition strategies | [lessons/06-1-6-task-decomposition](lessons/06-1-6-task-decomposition/README.md) |
+| 7 | 1.7 Session state: resumption and forking | [lessons/07-1-7-session-state](lessons/07-1-7-session-state/README.md) |
+
 **Next module:** [Module 7: Domain 2 — Tool Design & MCP Integration](../07-domain-tool-design-mcp/README.md) — architecture decides where decisions live; tool design decides how well those decisions can be executed.

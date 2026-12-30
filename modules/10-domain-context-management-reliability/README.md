@@ -207,6 +207,19 @@ Organize reports so well-established findings are separated from contested ones,
 
 Build those habits in and your agents will not merely be capable — they will be honest about what they know, which is the foundation every other module stands on.
 
+## Lessons
+
+One file per task statement, at full teaching depth:
+
+| # | Lesson |
+|---|--------|
+| 5.1 | [Manage conversation context](lessons/01-5-1-manage-conversation-context/README.md) |
+| 5.2 | [Escalation and ambiguity](lessons/02-5-2-escalation-and-ambiguity/README.md) |
+| 5.3 | [Error propagation between agents](lessons/03-5-3-error-propagation-between-agents/README.md) |
+| 5.4 | [Context in large codebase exploration](lessons/04-5-4-context-in-large-codebase-exploration/README.md) |
+| 5.5 | [Human review and confidence calibration](lessons/05-5-5-human-review-and-confidence-calibration/README.md) |
+| 5.6 | [Provenance and uncertainty in synthesis](lessons/06-5-6-provenance-and-uncertainty-in-synthesis/README.md) |
+
 ## Next module
 
 Everything so far concerned how to design CLD systems; the final two modules concern where they run. Continue to [Module 11: CLD with Amazon Bedrock](../11-CLD-with-amazon-bedrock/README.md).

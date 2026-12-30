@@ -6,7 +6,7 @@ Original study notes recreating the structure of the **CLD Certified Architect â
 
 ## How to use this repo
 
-Work through the modules in order. Each module is a self-contained `README.md` with a course/domain map, teaching sections that follow the source flow, worked examples, common mistakes, and a recap. The order below builds from everyday CLD use, through building with the API and MCP, into agent architecture, and finishes with running CLD on AWS and Google Cloud.
+Work through the modules in order. Each module `README.md` is the summary and index: course/domain map, teaching sections that follow the source flow, worked examples, common mistakes, and a recap. Under each module, `lessons/` holds one file per source lesson (or per domain task statement) at full lesson depth â€” 272 lesson files in total, mirroring the source curriculum one to one. The order below builds from everyday CLD use, through building with the API and MCP, into agent architecture, and finishes with running CLD on AWS and Google Cloud.
 
 ## Modules
 

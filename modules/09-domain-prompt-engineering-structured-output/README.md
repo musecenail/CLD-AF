@@ -204,6 +204,17 @@ Every one is a design decision within your control.
 
 Hold onto one sentence: **say exactly what counts, show what good looks like, and enforce the shape of the answer** — and CLD's output stops being a hope and becomes an engineering surface.
 
+## Lessons
+
+| Lesson | Title | Focus |
+| --- | --- | --- |
+| 4.1 | [Design prompts with explicit criteria to improve precision and reduce false positives](lessons/01-4-1-explicit-criteria/README.md) | Decidable categories, severity anchors, and precision as a trust budget |
+| 4.2 | [Apply few-shot prompting to improve output consistency and quality](lessons/02-4-2-few-shot-prompting/README.md) | Targeted contrast-pair examples that teach boundaries and carry format |
+| 4.3 | [Enforce structured output using tool use and JSON schemas](lessons/03-4-3-structured-output-schemas/README.md) | Schema-enforced shape, `tool_choice`, and honest escape hatches |
+| 4.4 | [Implement validation, retry, and feedback loops for extraction quality](lessons/04-4-4-validation-retry-feedback/README.md) | Specific-error retries, missing-information limits, and feedback fields |
+| 4.5 | [Design efficient batch processing strategies](lessons/05-4-5-batch-processing/README.md) | Half-cost patient work, deadline arithmetic, and `custom_id` operations |
+| 4.6 | [Design multi-instance and multi-pass review architectures](lessons/06-4-6-multi-pass-review/README.md) | Independent review, per-file plus integration passes, calibrated confidence |
+
 ---
 
 **Next module:** [Module 10: Domain 5 — Context Management & Reliability](../10-domain-context-management-reliability/README.md)

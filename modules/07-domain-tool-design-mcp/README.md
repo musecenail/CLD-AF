@@ -192,6 +192,18 @@ Every one of these is a human interface decision, upstream of the model. The enc
 
 If you remember one sentence: **design every tool as if its description were the only documentation its user will ever read — because for CLD, it is.**
 
+## Lessons
+
+Full per-task-statement treatment, one file each:
+
+| Lesson | Task statement | File |
+|--------|---------------|------|
+| 1 | 2.1 Design effective tool interfaces | [lessons/01-2-1-tool-interfaces](lessons/01-2-1-tool-interfaces/README.md) |
+| 2 | 2.2 Structured error responses for MCP tools | [lessons/02-2-2-structured-errors](lessons/02-2-2-structured-errors/README.md) |
+| 3 | 2.3 Distribute tools across agents and configure tool choice | [lessons/03-2-3-tool-distribution-choice](lessons/03-2-3-tool-distribution-choice/README.md) |
+| 4 | 2.4 Integrate MCP servers into CLD Code and agent workflows | [lessons/04-2-4-mcp-integration](lessons/04-2-4-mcp-integration/README.md) |
+| 5 | 2.5 Select and apply built-in tools effectively | [lessons/05-2-5-built-in-tools](lessons/05-2-5-built-in-tools/README.md) |
+
 ---
 
 **Next module:** [Module 8: Domain 3 — CLD Code Configuration & Workflows](../08-domain-CLD-code-configuration/README.md)
