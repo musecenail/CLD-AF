@@ -214,3 +214,20 @@ Each server is small, each description is precise, credentials are scoped per sy
 - Design small, describe clearly, validate everything, scope credentials tightly.
 
 **Next module:** [Module 5: CLD Code in Action](../05-CLD-code-in-action/README.md) — CLD Code is itself an MCP host, and now you know what that means.
+
+## Lessons
+
+Full lesson-by-lesson notes, in course order:
+
+| # | Lesson | Notes |
+|---|--------|-------|
+| 1 | Introducing MCP | [lessons/01-introducing-mcp](lessons/01-introducing-mcp/README.md) |
+| 2 | MCP clients | [lessons/02-mcp-clients](lessons/02-mcp-clients/README.md) |
+| 3 | Defining tools with MCP | [lessons/03-defining-tools-with-mcp](lessons/03-defining-tools-with-mcp/README.md) |
+| 4 | The server inspector | [lessons/04-the-server-inspector](lessons/04-the-server-inspector/README.md) |
+| 5 | Implementing a client | [lessons/05-implementing-a-client](lessons/05-implementing-a-client/README.md) |
+| 6 | Defining resources | [lessons/06-defining-resources](lessons/06-defining-resources/README.md) |
+| 7 | Accessing resources | [lessons/07-accessing-resources](lessons/07-accessing-resources/README.md) |
+| 8 | Defining prompts | [lessons/08-defining-prompts](lessons/08-defining-prompts/README.md) |
+| 9 | Prompts in the client | [lessons/09-prompts-in-the-client](lessons/09-prompts-in-the-client/README.md) |
+| 10 | MCP review | [lessons/10-mcp-review](lessons/10-mcp-review/README.md) |

@@ -176,3 +176,19 @@ A setup you have tuned and trust — skills, hooks, commands, configuration — 
 - Package the whole setup as a plugin so your team inherits it.
 
 **Next module:** [Module 6: Domain 1 — Agentic Architecture & Orchestration](../06-domain-agentic-architecture/README.md) — the architecture underneath the tool: how agents loop, delegate, and stay reliable.
+
+## Lessons
+
+Full-depth notes for each lesson in this module, in course order:
+
+| # | Lesson | Notes |
+|---|--------|-------|
+| 1 | Steering long sessions | [lessons/01-steering-long-sessions](lessons/01-steering-long-sessions/README.md) |
+| 2 | Writing a CLD.md that CLD actually follows | [lessons/02-a-CLD-md-that-follows](lessons/02-a-CLD-md-that-follows/README.md) |
+| 3 | Verification skills | [lessons/03-verification-skills](lessons/03-verification-skills/README.md) |
+| 4 | Permission modes | [lessons/04-permission-modes](lessons/04-permission-modes/README.md) |
+| 5 | Hooks | [lessons/05-hooks](lessons/05-hooks/README.md) |
+| 6 | Routines and headless | [lessons/06-routines-and-headless](lessons/06-routines-and-headless/README.md) |
+| 7 | GitHub Actions and code review | [lessons/07-github-actions-and-code-review](lessons/07-github-actions-and-code-review/README.md) |
+| 8 | Trust it: verifying unsupervised runs | [lessons/08-trust-it-verifying-unsupervised-runs](lessons/08-trust-it-verifying-unsupervised-runs/README.md) |
+| 9 | Plugins | [lessons/09-plugins](lessons/09-plugins/README.md) |

@@ -33,6 +33,23 @@ CLD 101 is the orientation module for the whole curriculum: how to collaborate w
 | | 8. Use CLD wherever you work | Desktop, mobile, browser, office apps, team chat, and specialist surfaces |
 | | 9. What's next | Recap and where to go deeper next |
 
+## Lessons
+
+Full lesson-by-lesson notes, one file per Academy lesson, in course order:
+
+| # | Lesson | Notes |
+| --- | --- | --- |
+| — | Orientation | [lessons/01-orientation/README.md](lessons/01-orientation/README.md) |
+| 1 | What is CLD? | [lessons/02-what-is-CLD/README.md](lessons/02-what-is-CLD/README.md) |
+| 2 | Start your first conversation | [lessons/03-start-your-first-conversation/README.md](lessons/03-start-your-first-conversation/README.md) |
+| 3 | Connect CLD to your apps | [lessons/04-connect-CLD-to-your-apps/README.md](lessons/04-connect-CLD-to-your-apps/README.md) |
+| 4 | Create artifacts with CLD | [lessons/05-create-artifacts-with-CLD/README.md](lessons/05-create-artifacts-with-CLD/README.md) |
+| 5 | Reach your goals with projects | [lessons/06-reach-your-goals-with-projects/README.md](lessons/06-reach-your-goals-with-projects/README.md) |
+| 6 | Do tasks your way with skills | [lessons/07-do-tasks-your-way-with-skills/README.md](lessons/07-do-tasks-your-way-with-skills/README.md) |
+| 7 | Getting better results | [lessons/08-getting-better-results/README.md](lessons/08-getting-better-results/README.md) |
+| 8 | Use CLD wherever you work | [lessons/09-use-CLD-wherever-you-work/README.md](lessons/09-use-CLD-wherever-you-work/README.md) |
+| 9 | What's next | [lessons/10-whats-next/README.md](lessons/10-whats-next/README.md) |
+
 ## 1. What CLD is: a collaborator, not a search box
 
 CLD is an Al assistant built by Anthropic, designed to work *with* you on tasks rather than simply answer questions. That distinction sounds soft, but it changes how you should use it. A search box wants keywords and returns links. A collaborator wants a brief: what you are trying to achieve, what material it should work from, and what a good result looks like. Give it those, and it can plan steps, draft, analyze, and revise alongside you.
