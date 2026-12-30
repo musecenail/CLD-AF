@@ -11,49 +11,105 @@
 - Explain why the tools are built one at a time, starting with the simplest.
 - State the general principle the project illustrates: extend the model with tools where it has limits, rather than trying to prompt around those limits.
 
-## A simple request that is not simple
+You're going to build something practical in this section: an assistant that can set reminders for future dates.
 
-The project for this section is a reminder assistant. The target experience is conversational and effortless: the user says something like asking to be reminded about a doctor's appointment that falls a week from Thursday, and CLD replies confirming that the reminder is set. No forms, no date pickers, no rigid syntax — just natural language in, confirmation out.
+It sounds like a small feature. That's exactly why it works so well as a project. A request that looks trivial on the surface turns out to need several custom tools working together, and building them teaches you the whole tool-use pattern.
 
-That ease at the surface hides a surprising amount of machinery underneath. A phrase like "a week from Thursday" is effortless for a human because we silently resolve it against the current date, work out which Thursday is meant, add seven days, and then actually record the reminder somewhere it will fire. Each of those silent steps is a place where CLD, unaided, is weak or entirely unequipped. The project is chosen precisely because it exposes those weaknesses in a small, understandable setting, and because fixing them requires not one tool but several, working in combination. By the end, a single natural-language request will trigger a short chain of tool calls that together accomplish what no single step could.
+Picture the experience you want. A user types a plain-English request, something like asking to be reminded about a doctor's visit that falls a week from Thursday.
 
-This makes the project a good teaching vehicle for tool use in general. Real applications rarely need exactly one external capability; they need a handful of small, well-defined capabilities that the model composes as the situation demands. Learning to decompose a user goal into those capabilities — and to see which parts belong to the model and which belong to code — is the core design skill this section develops.
+CLD replies with a short confirmation that the reminder is set. No form. No date picker. No special syntax for the user to learn.
 
-## The three problems
+That is the goal. Getting there means facing a few real limits in how CLD handles time, dates, and actions in the outside world.
 
-CLD is not starting from zero: it generally knows the current date. But three specific gaps stand between that partial awareness and a working reminder system.
+## Why This Is Challenging
 
-**Limited time awareness.** Knowing the date is not the same as knowing the exact current time. A reminder needs a precise target moment, and computing that moment starts from knowing precisely where "now" is. If the model only has a coarse sense of the date, any relative request — in an hour, tomorrow morning, a week from Thursday at the appointment time — is built on a fuzzy foundation. The fix is to let CLD ask for the current date and time exactly, on demand, rather than relying on whatever approximate awareness it was given.
+Start with what CLD already has. It generally knows the current date, so you're not starting from zero.
 
-**Unreliable date arithmetic.** Even with an exact starting point, adding durations to dates is error-prone for a language model, and the errors grow as the target moves further into the future. Date arithmetic is full of traps: months have different lengths, weeks roll over, a phrase like "a week from Thursday" involves first finding a particular weekday and then offsetting from it. Humans reach for a calendar; a model doing this in its head is doing pattern-matching where exact computation is required. Occasionally it will land on the right answer, but "occasionally" is not good enough for a reminder that must fire on the correct day. The fix is to move the arithmetic into code, where it is exact every time, and let CLD request the computation instead of performing it.
+But a date alone won't run a reminder system. You need to solve three separate problems, and each one is different in kind.
 
-**No mechanism to set a reminder.** The deepest gap is that CLD has no built-in way to create a reminder at all. Even if it knew the exact current time and computed the target moment perfectly, there is nowhere for that knowledge to go — no system it can write to, no scheduler it can instruct. Confirming "I will remind you" without an underlying mechanism would be an empty promise. The fix is a tool that actually records the reminder in your system, so the confirmation reflects a real action that was taken.
+**Limited time awareness.** Knowing today's date is not the same as knowing the exact time right now.
 
-Notice that these are three different *kinds* of limitation. The first is missing information, the second is unreliable computation, and the third is a missing ability to act. Tool use addresses all three kinds, which is part of the point: tools are not only for fetching data, as the weather example might suggest. They are equally for delegating precise work to code and for giving the model hands to affect the outside world through your application.
+A reminder has to fire at a precise moment. To work out that moment, you first need a precise starting point.
 
-## Three tools, one per gap
+Think about requests like "in an hour" or "tomorrow morning." If your starting point is fuzzy, every answer you build on it is fuzzy too.
 
-The project therefore builds three separate tools, each matched to one problem.
+You don't want CLD guessing at "now." You want it to ask for the current date and time exactly, whenever it needs it.
 
-The first tool **gets the current date and time**. It is the simplest of the three — essentially, read the clock and format the result — which makes it the right place to learn the mechanics of tool functions, schemas, and message handling without extra complexity getting in the way.
+**Date calculation issues.** Now give CLD an exact starting point. It still has to do the arithmetic, and date arithmetic is where language models get shaky.
 
-The second tool **adds a duration to a date and time**. Given a starting moment and an offset, it returns the resulting moment, computed by code that handles month lengths, week boundaries, and similar calendar rules correctly. CLD supplies the starting point and the duration it extracted from the user's words; the tool supplies the exact answer.
+Adding days, weeks, or months sounds easy until you hit the traps. Months have different lengths. Weeks roll over. "A week from Thursday" means you first find a particular Thursday, then offset from it.
 
-The third tool **sets a reminder**. Given the computed moment (and presumably what the reminder is for), it records the reminder in the system. This is the tool that turns the whole conversation into a real-world effect.
+The further into the future you go, the more chances there are to slip. CLD might land on the right day often enough to look convincing, and still be wrong when it matters.
 
-With all three available, a request like the doctor's appointment example unfolds as a small collaboration. CLD first asks for the current date and time to anchor itself. It then works out, from the user's phrasing, what offset is needed and asks the duration tool to compute the target moment. Finally it calls the reminder tool with that moment, and only then confirms to the user. The model contributes the language understanding — parsing "a week from Thursday" into an intent and an offset — while the tools contribute precision and action. Neither side could do the whole job alone.
+A reminder that fires on the wrong day isn't mostly correct. It's broken. You need that calculation done exactly, every time, by code.
 
-## Building one tool at a time
+**No reminder capability.** The third gap is the deepest. CLD has no built-in way to create a reminder at all.
 
-The tools are implemented incrementally, simplest first. This ordering is deliberate pedagogy, but it is also good engineering practice worth copying. The first tool forces you to learn the full loop end to end: write a function, describe it with a schema, send it with a request, read CLD's tool request out of a multi-block reply, execute the function, and return the result. Once that loop is understood with a trivial function, adding the second and third tools is mostly a matter of repeating a known pattern and then handling the new wrinkle of multiple tools in one conversation — CLD choosing among them, calling them in sequence, and feeding one's output into the next.
+Suppose it knew the exact time and calculated the target moment perfectly. Where would that answer go? There's no scheduler it can write to and no system it can instruct.
 
-Starting small also keeps debugging honest. If something goes wrong with a single clock-reading tool, the fault is in the mechanics. If you began with all three tools and a chained conversation, a failure could live in any of several places and you would not yet have the mental model to localise it.
+A cheerful "I'll remind you" with nothing behind it is an empty promise. You need a real mechanism in your application that records the reminder.
 
-## The principle underneath
+Notice what you've got here. One problem is missing information. One is unreliable computation. One is a missing ability to act.
 
-The project demonstrates a general principle for working with Al models: when the model has a limitation, extend its capabilities with tools rather than trying to work around the limitation inside the prompt. Prompting can coax, remind, and instruct, but it cannot give the model information it does not have, make its arithmetic exact, or grant it the ability to act on your systems. Each of those needs a real mechanism behind it.
+That variety is the point. Tools aren't only for fetching data, the way a weather lookup might suggest. You also use them to hand precise work to code, and to give CLD a way to affect your systems.
 
-That principle generalises well beyond reminders. Whenever you find yourself writing ever-longer prompts to compensate for something the model cannot reliably do — look something up, compute something exactly, remember something, change something — that is a signal to stop and consider a tool instead. Decompose the goal, identify the gaps, and build a small tool for each gap. The rest of this section shows how, starting with the clock.
+Each limitation is a gap between what CLD does naturally and what your reminder feature needs. Tools are how you close those gaps.
+
+## Tools We Need
+
+You'll build three tools, and you'll match each one to a single problem. Keeping them separate keeps each one small and easy to reason about.
+
+**Get the current date time.** This tool reads the clock and returns the current date and time precisely.
+
+It's the simplest of the three, so it's where you'll start. You can learn the mechanics of tool functions, schemas, and message handling here without extra complexity in the way.
+
+**Add duration to date time.** This tool takes a starting moment and an offset, and returns the resulting moment.
+
+CLD supplies the start point and the duration it pulled from the user's words. Your code handles month lengths, week boundaries, and the rest of the calendar rules, and returns an exact answer.
+
+**Set a reminder.** This tool takes the computed moment and records the reminder in your system.
+
+This is the tool that turns a conversation into a real-world effect. Once it runs, CLD's confirmation to the user reflects something that actually happened.
+
+Now put the three together and walk through that doctor's appointment request again.
+
+First, CLD asks for the current date and time so it can anchor itself. Next, it works out what offset the user's phrasing implies and asks the duration tool to compute the target moment. Finally, it calls the reminder tool with that moment, and only then confirms.
+
+See the division of labour. CLD contributes the language understanding: it parses "a week from Thursday" into an intent and an offset.
+
+Your tools contribute precision and action. Neither side could do the whole job alone, and that's the normal shape of a good tool-using application.
+
+You'll implement these tools one at a time, starting with the simplest. That ordering is deliberate, and it's worth copying in your own work.
+
+Your first tool forces you to learn the full loop end to end. You write a function, describe it with a schema, send it with a request, read CLD's tool request out of its reply, run the function, and return the result.
+
+Once you understand that loop with a trivial function, the next tools are mostly a known pattern repeated. The new wrinkle is CLD choosing among several tools and feeding one tool's output into the next.
+
+Starting small also keeps your debugging honest. If a single clock-reading tool misbehaves, the fault is in the mechanics, and you can find it.
+
+If you began with all three tools and a chained conversation, a failure could live in several places at once. You wouldn't yet have the mental model to localise it.
+
+By the end of the section, CLD will handle requests like "remind me in a week" by combining the tools itself. It will calculate the exact time and set the reminder without you hard-coding the sequence.
+
+That last part matters more than it might seem. Real applications rarely need exactly one external capability.
+
+They need a handful of small, well-defined capabilities that the model composes as the situation demands. Learning to split a user goal into those capabilities is the core design skill here.
+
+As you build, keep asking which parts belong to the model and which belong to code. Language understanding usually belongs to CLD. Exact values, exact arithmetic, and real actions usually belong to your tools.
+
+That brings you to the principle underneath the whole project. When the model has a limitation, extend what it can do with tools instead of trying to prompt your way around the limit.
+
+Prompting can coax, remind, and instruct. It cannot hand CLD information it doesn't have. It cannot make its arithmetic exact. It cannot grant it access to your systems.
+
+Each of those needs a real mechanism behind it. A tool is that mechanism.
+
+You'll find this generalises well beyond reminders. Watch for the moment you start writing ever-longer prompts to compensate for something CLD can't reliably do.
+
+Maybe it needs to look something up. Maybe it needs to compute something exactly, remember something, or change something in your application.
+
+That's your signal to stop and consider a tool instead. Split the goal apart, name the gaps, and build a small tool for each one.
+
+The rest of this section shows you how. You start, sensibly, with the clock.
 
 ## Key takeaways
 

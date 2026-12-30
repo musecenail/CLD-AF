@@ -13,90 +13,156 @@
 - Handle malformed JSON that fine-grained streaming can deliver, without running a tool on bad arguments.
 - Judge when the extra responsiveness is worth the extra error-handling responsibility.
 
-## Streaming meets tool use
+If you are following along in the notebook, download `notebooks.zip` from the Downloads section at the end of the lesson and unzip it. Put `003_tool_streaming.ipynb` in the same folder as your `.env` file.
 
-Earlier in the course, streaming was introduced for ordinary text: instead of waiting for a complete reply, your code receives a sequence of events as CLD generates, and can display words as they appear. Tool use complicates that picture, because a tool request is not prose. Its arguments form a JSON object, and that object is generated token by token like everything else. When you stream a response in which CLD calls a tool, you therefore receive the arguments progressively, in pieces, before the complete request exists.
+The notebook needs an older version of the Anthropic Python SDK. Run `%pip install "anthropic<1" python-dotenv` in a new cell, then restart the notebook's kernel.
 
-The event stream reflects this. Alongside the familiar events marking the start and end of the message and its content blocks, and the text-delta events carrying prose, there is an event type dedicated to tool input: the input-JSON event. Each such event gives you two views of the same progress. The first, `partial_json`, is the newest raw chunk of JSON text exactly as generated — a fragment that may begin or end in the middle of a string, a number, or a structure. The second, `snapshot`, is the accumulation so far, already parsed into a Python dictionary representing the arguments received up to this point.
+To try fine-grained tool calling yourself, replace the `run_conversation` call in the notebook's last cell with the one shown in this lesson.
+
+When you combine tool use with streaming, you get updates in real time as CLD generates the tool arguments. That makes your interface feel much more responsive.
+
+There are some important details behind the scenes, though. In this lesson, you will see how the chunks actually reach you, and what changes when you ask for them sooner.
+
+## Basic Tool Streaming
+
+With streaming enabled, CLD sends you a sequence of events as it works on your request. You already know some of these, such as the `ContentBlockDelta` events that carry ordinary text.
+
+Tool use adds one more event type for you to handle: `InputJsonEvent`. A tool request is not prose, after all. Its arguments form a JSON object, generated token by token like everything else, so you receive that object progressively, in pieces, before the complete request exists.
+
+Each `InputJsonEvent` gives you two views of the same progress:
+
+- **partial_json** — the newest raw chunk of JSON text, exactly as generated. It is a fragment, and it may begin or end in the middle of a string, a number, or a structure.
+- **snapshot** — everything received so far, already parsed into a Python dictionary representing the arguments up to this point.
+
+Here is how you handle these events in your streaming pipeline:
 
 ```python
-for event in stream:
-    if event.type == "input_json":
-        raw_chunk = event.partial_json
-        args_so_far = event.snapshot
-        # update a progress display, or inspect args_so_far
+for chunk in stream:
+    if chunk.type == "input_json":
+        # Process the partial JSON chunk
+        print(chunk.partial_json)
+
+        # Or use the complete snapshot so far
+        current_args = chunk.snapshot
 ```
 
-## Why the stream arrives in bursts
+## How JSON Validation Works
 
-If you actually watch input-JSON events arrive for a tool with substantial arguments, the flow is not smooth. There are pauses during which nothing arrives, followed by a flurry of chunks delivered almost at once. It is tempting to blame the network or the model, but the cause is deliberate behaviour on the API side: buffering with validation.
+Here is where things get interesting. If you watch these events arrive for a tool with sizeable arguments, the flow is not smooth.
 
-The API does not forward each chunk the moment CLD produces it. Instead, it accumulates chunks until it holds a complete top-level key-value pair from the arguments object — one whole property, key and finished value together. It then checks that pair against the tool's schema. Only after the pair passes does it release the buffered chunks to you, all at once, and begin accumulating the next top-level property.
+You get pauses where nothing arrives, then a flurry of chunks delivered almost at once. It is tempting to blame the network, but the cause is deliberate: the Anthropic API buffers chunks and validates them before sending them to you.
 
-Consider a tool that saves an article, with arguments shaped like a long abstract string plus a nested metadata object holding a word count and a review:
+The API waits until it holds a complete top-level key-value pair from the arguments object. Only then does it check that pair against your schema and release the buffered chunks.
+
+Say your tool saves an article, and its arguments look like this:
 
 ```json
 {
-  "abstract": "A lengthy summary of the paper ...",
+  "abstract": "This paper presents a novel...",
   "meta": {
     "word_count": 847,
-    "review": "An assessment of the paper ..."
+    "review": "This paper introduces QuanNet..."
   }
 }
 ```
 
-Under the default behaviour, nothing reaches you while the abstract is being generated, however long that takes, because the `abstract` pair is not complete until its closing quote arrives. Then the whole abstract's worth of chunks is released in a burst. The same happens for `meta`: the nested object must be generated in full, word count and review included, before any of it is sent, because validation happens at the top level and `meta` is a single top-level pair. A small field buried inside a large nested object therefore arrives late, held hostage by its siblings.
+Here is what the API does with that object:
 
-## Turning validation off: eager input streaming
+1. It waits until the entire `abstract` value is complete.
+2. It validates that key-value pair against your schema.
+3. It sends you all the buffered chunks for `abstract` at once.
+4. It repeats the whole process for the `meta` object.
 
-Fine-grained tool calling is the opt-out from that buffering. It is enabled per tool, by adding a flag to the tool definition you pass with the request:
+So nothing reaches you while the abstract is being generated, however long that takes. The `abstract` pair is not complete until its closing quote arrives, and only then do you get the burst.
+
+The same applies to `meta`. The nested object must be generated in full — word count and review included — before any of it is sent, because validation happens at the top level and `meta` is a single top-level pair.
+
+That means a small field buried inside a large nested object arrives late, held back by its siblings. This buffering is exactly why you see delays followed by bursts of text, even with streaming turned on.
+
+## Fine-Grained Tool Calling
+
+If you need faster, more granular streaming, you can enable fine-grained tool calling. You might want it to show users immediate updates, or to start processing partial results as quickly as possible.
+
+Fine-grained tool calling does one main thing: it disables JSON validation on the API side. That means:
+
+- You get chunks as soon as CLD generates them.
+- There are no buffering delays between top-level keys.
+- The behaviour looks like the steady streaming you would expect from text.
+- **Critical:** JSON validation is disabled, so your code must handle invalid JSON.
+
+You enable it by setting `eager_input_streaming` to `True` on the tool:
 
 ```python
-tools = [{**save_article_schema, "eager_input_streaming": True}]
-run_conversation(messages, tools=tools)
+run_conversation(
+    messages,
+    tools=[{**save_article_schema, "eager_input_streaming": True}],
+)
 ```
 
-Spreading the existing schema into a new dictionary and adding the flag keeps the original schema untouched, which matters if the same schema is used elsewhere without the flag. The flag's name states its effect: input is streamed eagerly, as generated, rather than held back for validation.
+With fine-grained tool calling on, the pauses and bursts disappear. Fields become visible as soon as they are generated, even when they are nested.
 
-With the flag set, chunks reach you as soon as CLD produces them. The pauses and bursts disappear, replaced by the steady trickle you would expect from streaming text. Fields become visible as soon as they are generated, even when nested: in the article example, the word count inside `meta` can appear well before the review text that follows it has been written, instead of waiting for the entire metadata object. That enables genuinely responsive interfaces — showing a form filling in field by field, starting downstream work on early fields while later ones are still being generated, or simply convincing a waiting user that progress is being made.
+In the article example, you might receive the `word_count` value much earlier in the stream, without waiting for the entire `meta` object to be completed. The review text that follows it may not even have been written yet.
 
-The trade is stated plainly in the lesson and should be taken seriously: JSON validation on the API side is disabled. Nothing checks the chunks against your schema before you receive them, and nothing repairs them. Whatever CLD generates is what arrives, including, occasionally, JSON that is not valid at all.
+But take the trade seriously. Nothing checks the chunks against your schema before you receive them, and nothing repairs them. Whatever CLD generates is what arrives — including, occasionally, JSON that is not valid at all.
 
-## Living with invalid JSON
+## Handling Invalid JSON
 
-Invalid output is not a hypothetical. A model generating a numeric field might emit a token such as `undefined` where a number belongs — a plausible-looking placeholder to a language model, but not legal JSON. Under default streaming, the API's validation would catch this before delivery and might coerce it into a string, which could then mismatch your schema in a different way. Under fine-grained streaming, the raw text reaches your client, and the SDK, which parses chunks as they arrive, raises a `ValueError` when it encounters the malformed fragment.
+Invalid output is not hypothetical. When CLD generates a numeric field, it might produce something like `"word_count": undefined` instead of a proper number.
 
-The correct response is to wrap the streaming loop so that this failure is handled deliberately rather than crashing the application or, worse, being ignored while partial arguments are treated as final:
+To a language model, `undefined` is a plausible-looking placeholder. As JSON, it is illegal.
+
+Without fine-grained tool calling, the API's validation would catch this error before delivery. It might wrap the problematic value in a string, which could then fail to match your expected schema in a different way.
+
+With fine-grained tool calling, the raw text reaches your client. If you use `client.messages.stream`, the SDK parses the chunks as they arrive, and it raises a `ValueError` on JSON like the `undefined` example.
+
+So wrap your whole streaming loop in a `try` block:
 
 ```python
 try:
-    for event in stream:
-        if event.type == "input_json":
-            args_so_far = event.snapshot
-            # display or stage args_so_far, but do not execute yet
-except ValueError as exc:
-    # The streamed arguments were malformed.
-    # Discard them; do not run the tool.
-    print(f"Discarding malformed tool input: {exc}")
+    for chunk in stream:
+        if chunk.type == "input_json":
+            current_args = chunk.snapshot
+            # Display or stage current_args, but do not execute yet
+except ValueError as error:
+    # The arguments are incomplete or malformed,
+    # so don't run the tool with them
+    print(error)
 ```
 
-Two principles are embedded in that sketch. First, streamed snapshots are for display and staging, not for execution. A tool should only run once its complete request has arrived and been checked by your own code, because a snapshot mid-stream is by definition incomplete and, with validation off, possibly wrong. Second, malformed input must have a planned fate: discard the attempt, inform the user or log the failure, and if appropriate retry the request or report the problem back through the conversation so CLD can try again. What you must not do is paper over the error by guessing at the intended value, especially for tools with side effects. Running a save, send, or delete operation with invented arguments is far worse than failing visibly.
+Two principles sit inside that sketch. First, treat streamed snapshots as material for display and staging, not for execution.
 
-## Choosing between the two modes
+Only run a tool once its complete request has arrived and your own code has checked it. A snapshot mid-stream is incomplete by definition, and with validation off, it may also be wrong.
 
-The decision is a straightforward trade between responsiveness and guarantees. Default streaming gives you schema-checked, top-level-complete chunks, at the cost of delays that grow with argument size. For most applications that is entirely adequate: arguments are often small, the burstiness is barely noticeable, and the safety net is free. Fine-grained streaming gives you immediate, granular chunks, at the cost of handling malformed JSON and validating arguments yourself.
+Second, give malformed input a planned fate. Discard the attempt, tell the user or log the failure, and retry the request or report the problem back through the conversation so CLD can try again.
 
-Reach for the fine-grained option when the user experience genuinely depends on immediacy: when arguments are large and generation takes noticeable time, when you want to render progress field by field, or when early fields can trigger useful work before the rest arrive. Be more cautious when tools perform irreversible actions, when your error handling is thin, or when nobody is watching the stream anyway — in a background job, chunks arriving a second earlier buy nothing, while invalid JSON still costs you the same handling code.
+What you must not do is guess at the intended value, especially for tools with side effects. Running a save, send, or delete operation with invented arguments is far worse than failing visibly.
+
+## When to Use Fine-Grained Tool Calling
+
+Consider enabling fine-grained tool calling when:
+
+- You need to show users real-time progress as tool arguments are generated.
+- You want to start processing partial tool results as quickly as possible.
+- The buffering delays are hurting your user experience.
+- You are comfortable implementing robust JSON error handling.
+
+For most applications, the default behaviour with validation is perfectly adequate. Your arguments are often small, the burstiness is barely noticeable, and the safety net costs you nothing.
+
+But when you do need that extra responsiveness, fine-grained tool calling gives you control. You get chunks as fast as CLD can generate them, and you take on the validation responsibility in exchange.
+
+## Downloads
+
+The lesson's `notebooks.zip` includes `003_tool_streaming.ipynb`, the notebook for this lesson, and a completed version.
 
 ## Key takeaways
 
 - Streaming a tool call delivers arguments progressively through input-JSON events, each carrying a raw `partial_json` chunk and a parsed `snapshot` of the arguments so far.
-- By default the API buffers chunks until a complete top-level key-value pair exists, validates it against the schema, then releases the buffered chunks together — hence pauses followed by bursts.
+- By default, the API buffers chunks until a complete top-level key-value pair exists, validates it against your schema, then releases the buffered chunks together — hence pauses followed by bursts.
 - Nested fields wait for their entire top-level parent, so small values inside large objects can arrive late under default streaming.
 - Setting `"eager_input_streaming": True` on a tool definition enables fine-grained tool calling: chunks arrive as generated, with API-side JSON validation disabled.
-- With validation off, malformed JSON such as an `undefined` numeric value can reach your code; the SDK raises `ValueError`, so wrap the streaming loop and discard bad input rather than executing with it.
-- Use snapshots for display and staging only; execute tools on complete, self-validated arguments.
-- Prefer the default unless immediacy matters; the flag is per tool, so eager streaming can be enabled selectively.
+- With validation off, malformed JSON such as an `undefined` numeric value can reach your code; the SDK raises `ValueError`, so wrap your streaming loop and discard bad input rather than executing with it.
+- Use snapshots for display and staging only, and execute tools on complete, self-validated arguments.
+- Prefer the default unless immediacy matters; the flag is per tool, so you can enable eager streaming selectively.
 
 ---
 

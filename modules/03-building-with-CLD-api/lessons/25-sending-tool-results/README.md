@@ -11,9 +11,13 @@
 - Handle several tool calls in one response, matching each result to its request by ID even if results are returned in a different order.
 - Assemble the follow-up request with the complete history and the tool schemas still included, and receive CLD's final answer.
 
-## Finding and running the requested tool
+CLD has requested a tool call, and its reply is sitting in your conversation history. Now you need to execute the function and send the results back.
 
-The previous lesson ended with CLD's reply sitting in your history: a multi-block assistant message containing a text block and a tool use block. Now your code must act on that request. The first task is locating the tool use block inside `response.content`, and the reliable way is to search by type:
+That return trip completes the tool use workflow. It's how you give CLD the information it asked for, so it can finish answering your user.
+
+## Running the Tool Function
+
+Start by finding the tool use block inside `response.content`. You extract the input parameters from that block, then call your function with them:
 
 ```python
 tool_use = next(b for b in response.content if b.type == "tool_use")
@@ -21,35 +25,67 @@ tool_use = next(b for b in response.content if b.type == "tool_use")
 tool_use.input
 ```
 
-Searching by type, rather than reaching for a fixed index, matters because the composition of the reply is not guaranteed. CLD often writes a sentence of explanation before the tool use block, which would put the block at index 1 — but it does not always. A reply can begin directly with the tool request, in which case code that assumes `response.content[1]` either grabs the wrong block or raises an `IndexError` when the list has only one element. The generator expression above asks the question you actually mean — give me the block whose type is `"tool_use"` — and stays correct whatever else the reply contains and in whatever order.
+Find the block by its type, not by its position. CLD doesn't always write text before the tool use block.
 
-The block's `input` attribute is a dictionary of the arguments CLD chose, keyed by parameter name. For the time tool, that might be a mapping from `date_format` to a pattern for hours, minutes, and seconds. Your function, however, expects keyword arguments, not a dictionary. Python's unpacking syntax bridges the two: prefixing the dictionary with `**` in a call spreads its key-value pairs into named arguments.
+It often writes a sentence of explanation first, which would put the block at index 1. But a reply can also begin directly with the tool request.
+
+If your code assumes `response.content[1]`, it can grab the wrong block. On a reply with only one element, it raises an `IndexError` instead.
+
+The generator expression above asks the question you actually mean: give me the block whose type is `"tool_use"`. That stays correct whatever else the reply contains, and in whatever order.
+
+Now look at what you extracted. `tool_use.input` is a dictionary of the arguments CLD wants to pass to your function, keyed by parameter name.
+
+For your time tool, that might pair `date_format` with a pattern for hours, minutes, and seconds. Your function, though, expects keyword arguments rather than a dictionary.
+
+Python's unpacking syntax bridges the two. Prefix the dictionary with `**` in the call, and its key-value pairs spread into named arguments:
 
 ```python
 result = get_current_datetime(**tool_use.input)
 ```
 
-That single line is the moment the tool actually runs. The function validates its input, reads the clock, formats the result, and returns a string such as a time in `HH:MM:SS` layout. Everything before this line was negotiation; everything after it is reporting back. Note how clean the seam is: CLD supplied data, your function consumed it exactly as it would data from any other caller, and neither side needed to know the other's internals.
+That single line is the moment your tool actually runs. The function validates its input, reads the clock, formats the result, and returns a string.
 
-## The tool result block
+Everything before this line was negotiation. Everything after it is reporting back.
 
-Running the function is only half the job. CLD is waiting, in effect, for the outcome, and the outcome must be sent back in a specific structure: a **tool result block**, placed inside a user message. It feels slightly odd that a machine-generated result travels in a message with the user role, but that is the convention of the conversation format — from CLD's perspective, everything that is not its own speech arrives from the other side of the conversation, and the block type is what distinguishes a tool result from something a human typed.
+Notice how clean the seam is. CLD supplied data, and your function consumed it exactly as it would data from any other caller. Neither side needed to know the other's internals.
 
-A tool result block has three important properties:
+## Tool Result Block
 
-- **`tool_use_id`** identifies which request this result answers. It must match the `id` of the corresponding tool use block exactly. This is the thread that ties result to request, and it becomes indispensable when several tools are called at once.
-- **`content`** carries the output of running your tool, serialised as a string. Whatever your function returned — a time string, a JSON payload, a confirmation — is rendered into this field for CLD to read.
-- **`is_error`** is a boolean flag, true when something went wrong during execution. This is where the meaningful error messages from the tool-functions lesson pay off: if the function raised, you can report the failure with this flag set and the message as content, giving CLD the information it needs to correct its arguments and try again rather than leaving it to guess.
+Running the function is only half your job. CLD is waiting for the outcome, and you have to send it back in a specific structure: a tool result block.
 
-## When CLD asks for several tools at once
+That block goes inside a user message. It tells CLD what happened when you executed the tool.
 
-A single response can contain more than one tool use block. If a user asks two independent things in one breath — the lesson's illustration is asking what ten plus ten is and what thirty plus thirty is — CLD may issue two calculator requests in the same reply rather than waiting for the first answer before asking the second question. Each request gets its own unique ID.
+It can feel slightly odd that a machine-generated result travels under the user role. That's the convention of the conversation format, though.
 
-Your code must then run each requested function and return a result for every one of them, each result stamped with the ID of the request it answers. The IDs are what make this unambiguous. Results do not have to come back in the same order the requests were made: if the second calculation finishes first, its result can be listed first, and CLD will still match it to the correct question because the ID, not the position, carries the correspondence. In the illustration, the results for the two sums can be returned in either order and CLD will attribute twenty to the first question and sixty to the second, guided purely by the matching IDs.
+From CLD's perspective, everything that isn't its own speech arrives from the other side of the conversation. The block type is what distinguishes a tool result from something a human typed.
 
-## Building the follow-up request
+Your tool result block has three important properties:
 
-With the result in hand, you append it to the conversation history as a user message whose content is a list containing the tool result block:
+- **`tool_use_id`** — this must match the `id` of the ToolUse block your result corresponds to. It's the thread that ties a result to its request, and it becomes indispensable when several tools are called at once.
+- **`content`** — the output from running your tool, serialized as a string. Whatever your function returned, a time string, a JSON payload, or a confirmation, is rendered into this field for CLD to read.
+- **`is_error`** — `True` if an error occurred during execution, and `False` when the call succeeded.
+
+That last flag is where your meaningful error messages pay off. If your function raised, you report the failure with the flag set and the message as the content.
+
+CLD then has the information it needs to correct its arguments and try again, instead of being left to guess what went wrong.
+
+## Handling Multiple Tool Calls
+
+Don't assume you'll only ever get one request at a time. CLD can request multiple tool calls in a single response.
+
+Suppose a user asks two independent things in one breath, like what ten plus ten is and what thirty plus thirty is. CLD might respond with two separate ToolUse blocks rather than waiting for the first answer before asking the second question.
+
+Each tool call gets its own unique ID. Your code has to run each requested function and return a result for every one of them, with each result stamped with the ID of the request it answers.
+
+Those IDs are what make the matching unambiguous. Your results don't have to come back in the same order the requests were made.
+
+If the second calculation finishes first, you can list its result first. CLD will still match it to the correct question, because the ID, not the position, carries the correspondence.
+
+In the calculator example, CLD attributes twenty to the first question and sixty to the second, guided purely by the matching IDs. Order is your choice. Identity is not.
+
+## Building the Follow-up Request
+
+With your result in hand, you append it to the conversation history. It goes in as a user message whose content is a list holding the tool result block:
 
 ```python
 messages.append(
@@ -67,13 +103,25 @@ messages.append(
 )
 ```
 
-Here `result` is whatever string the function returned — for the time tool, the formatted current time — and `tool_use.id` is taken directly from the block you extracted earlier, guaranteeing the match rather than relying on copying an identifier by hand. `is_error` is `False` because the call succeeded.
+Here `result` is whatever string your function returned, the formatted current time in this case. And `tool_use.id` comes directly from the block you extracted earlier.
 
-Step back and look at the history as a whole. It now contains three messages that tell a complete story: the original user message asking the question, the assistant message with its text and tool use blocks requesting the time, and the user message carrying the tool result. That completeness is not bookkeeping for its own sake. CLD has no memory outside what you send, so this history *is* its understanding of what has happened. Each element earns its place: without the question it would not know what the time is for; without its own tool request it would not know a result was expected; without the result it would have nothing new to say.
+Taking the ID from the block guarantees the match. You're not copying an identifier by hand and hoping you got it right. `is_error` is `False` because the call succeeded.
 
-## The final request — schemas still included
+Now step back and look at your complete message history. It contains three messages that tell a complete story:
 
-The follow-up call itself looks almost identical to the first one, and one detail in it is easy to get wrong: you must still include the tool schemas, even though you are not expecting CLD to call a tool again.
+- The original user message, asking the question.
+- The assistant message, with its text and tool use blocks requesting the time.
+- The user message carrying the tool result block.
+
+That completeness isn't bookkeeping for its own sake. CLD has no memory outside what you send, so this history is its understanding of what has happened.
+
+Each element earns its place. Without the question, CLD wouldn't know what the time is for. Without its own tool request, it wouldn't know a result was expected. Without the result, it would have nothing new to say.
+
+## Making the Final Request
+
+Your follow-up request must include that complete history plus the new tool result. It looks almost identical to your first call, with one detail that's easy to get wrong.
+
+You must still include the tool schema, even though you're not expecting CLD to make another tool call:
 
 ```python
 final_response = client.messages.create(
@@ -84,9 +132,15 @@ final_response = client.messages.create(
 )
 ```
 
-The schemas are not only an invitation to make new calls; they are also the reference that lets CLD interpret the tool use and tool result blocks already present in the history. Those blocks mention a tool by name, and the schema is what defines that name. Omit the schemas and you are handing CLD a transcript that references machinery it has not been told about in this request. Keeping `tools` in every request of a tool-using conversation is the simple rule that avoids the problem entirely.
+CLD needs the schema to understand the tool references already in your conversation history. Those blocks mention a tool by name, and the schema is what defines that name.
 
-CLD's reply to this call is the payoff: a final message that folds the tool result into a natural answer for the user. The user asked for the exact time in a particular format, and they receive exactly that, phrased conversationally and grounded in a real clock reading rather than a guess. The loop introduced at the start of the section — question, tool request, retrieval, final answer — has now been executed in full, with real code at every step.
+Leave the schemas out, and you hand CLD a transcript that references machinery it hasn't been told about in this request. Keeping `tools` in every request of a tool-using conversation is the simple rule that avoids the problem entirely.
+
+CLD then responds with a final message that folds the tool result into a natural response for the user. Your user asked for the exact time in a particular format, and they get exactly that, phrased conversationally.
+
+Better still, that answer is grounded in a real clock reading rather than a guess. The workflow is now complete: question, tool request, execution, result, final answer, with real code at every step.
+
+You've enabled CLD to access real-time information through your custom function. That same loop is what you'll repeat when a question needs more than one tool.
 
 ## Key takeaways
 

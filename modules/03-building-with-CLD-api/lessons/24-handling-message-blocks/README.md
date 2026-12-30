@@ -11,11 +11,15 @@
 - Preserve the complete multi-block assistant message in conversation history, because CLD stores no history of its own.
 - Trace the full tool usage flow and recognise why helper functions written for text-only replies need updating.
 
-## Adding tools to the request
+When you work with CLD's tool functionality, you meet a new response structure. It's different from the simple text responses you've seen so far.
 
-Up to now, an API call has consisted of a model, a token limit, and a list of messages. Enabling tools adds one more parameter: `tools`, whose value is a list of the schemas you built in the previous lesson. Everything else about the request stays familiar, which is deliberate — tool use extends the conversation pattern you already know rather than replacing it.
+Instead of a single text block, CLD can return a multi-block message. That message can hold ordinary text and tool usage information side by side.
 
-An equivalent call, asking for the exact current time in a specific layout, looks like this:
+## Making Tool-Enabled API Calls
+
+To let CLD use tools, you add a `tools` parameter to your API call. Everything else stays familiar: a model, a token limit, and your list of messages.
+
+Tool use extends the conversation pattern you already know. It doesn't replace it. Here's how you structure the request:
 
 ```python
 messages = []
@@ -35,26 +39,53 @@ response = client.messages.create(
 )
 ```
 
-Two details in this snippet carry weight. First, the question itself asks for a format, hours, minutes, and seconds. That gives CLD something concrete to translate into a tool argument — a `strftime` pattern such as `%H:%M:%S` — and lets you verify from the returned request whether it understood both the tool and the format convention described in the schema. Second, `tools` takes a *list* even when there is only one tool. That is because the general case is several tools on offer at once, as the reminder project will soon have; the single-tool call is just the list with one element. Each element is a schema, not a function: you are advertising capabilities, and CLD will respond by asking for one of them by name.
+The `tools` parameter takes a list of JSON schemas. Each schema describes an available function CLD can call.
 
-Note what does not happen: CLD is not forced to use a tool merely because one is offered. It reads the question, considers the advertised tools, and decides. For a question about the exact current time, its own knowledge cannot supply the answer and the offered tool plainly can, so a tool request is the expected outcome. For a question it can answer from knowledge, it may simply answer. Offering tools expands CLD's options; it does not compel a particular path.
+Notice that you pass a list even though you only have one tool. The general case is several tools on offer at once, as your reminder project will soon have. A single-tool call is just that list with one element.
 
-## Responses become multi-block
+Also notice what you're sending: schemas, not functions. You're advertising capabilities. CLD responds by asking for one of them by name, and your code does the actual running.
 
-The visible change arrives in the response. In text-only work, an assistant message's content was effectively a single block of text, and code could treat it that way. Once CLD decides to use a tool, the reply is a **multi-block message**: the `content` is a list containing more than one block, of different kinds. (Blocks are sometimes called "parts" in discussion of this API; the terms refer to the same units.)
+Look at the question itself, too. It asks for the exact time in a specific layout, hours, minutes, and seconds.
 
-A typical tool-using reply contains two blocks:
+That gives CLD something concrete to translate into a tool argument, a `strftime` pattern like `%H:%M:%S`. When the request comes back, you can verify whether it understood both the tool and the format convention you described in the schema.
 
-- A **text block**, holding human-readable prose in which CLD explains what it is doing — along the lines of saying it will look up the current time. This is the part you would show a user as a status update, and it is also part of the conversation record.
-- A **tool use block**, which is not prose at all but a structured instruction to your code: run this tool, with these arguments.
+One more thing to be clear about: offering a tool doesn't force CLD to use it. CLD reads your question, considers the tools you've advertised, and decides.
 
-The tool use block carries four pieces of information. Its **type** designates it as `"tool_use"`, which is how your code recognises it among the blocks. It has an **ID**, a unique identifier for this particular tool call, which becomes essential later when you send the result back and must say which request the result answers. It has the **name** of the function CLD wants run, matching a name from the schemas you offered, such as `get_current_datetime`. And it has the **input**: the arguments CLD chose, as a dictionary — in the time example, a mapping that pairs `date_format` with the pattern for hours, minutes, and seconds.
+For a question about the exact current time, its own knowledge can't supply the answer and your tool plainly can, so expect a tool request. For a question it can answer from knowledge, it may simply answer.
 
-It also means assumptions from text-only code break. Code that grabs the first block and reads its text may now be reading a preamble while the actual instruction sits in the next block, or may fail outright on a reply that contains a tool use block and no text at all. From here on, handling a response means inspecting a list of typed blocks and dealing with each kind appropriately.
+Offering tools expands CLD's options. It doesn't compel a particular path.
 
-## Preserving the whole assistant message
+## Understanding Multi-Block Messages
 
-CLD keeps no memory of the conversation between requests. Every call must carry the full history, assembled by your code — a fact established earlier in the course, but one that gains teeth with tool use. When CLD replies with a multi-block message, you must append that message to your history **with its entire content structure intact**, all blocks included:
+The visible change arrives in the response. When CLD decides to use a tool, it returns an assistant message with multiple blocks in the content list.
+
+That's a significant change from the text-only responses you've worked with before. Your `content` is now a list of blocks of different kinds. You may also hear blocks called "parts" — the terms refer to the same units.
+
+A multi-block message typically contains two things:
+
+- **Text Block** — human-readable text explaining what CLD is doing, along the lines of saying it will look up the current time for you.
+- **ToolUse Block** — instructions for your code about which tool to call and what parameters to use.
+
+Treat the text block as something you could show a user as a status update. It's also part of the conversation record, which matters in the next section.
+
+The tool use block isn't prose at all. It's a structured instruction, and it includes four pieces of information:
+
+- **The type designation `"tool_use"`** — this is how your code recognises the block among the others.
+- **An ID** for tracking this particular tool call. You'll need it when you send the result back and have to say which request the result answers.
+- **The name** of the function CLD wants run, matching a name from the schemas you offered, like `get_current_datetime`.
+- **Input parameters** formatted as a dictionary. In this example, that dictionary pairs `date_format` with the pattern for hours, minutes, and seconds.
+
+This new shape breaks assumptions from your text-only code. Code that grabs the first block and reads its text may now be reading a preamble while the real instruction sits in the next block.
+
+Worse, it may fail outright on a reply that contains a tool use block and no text at all. From here on, handling a response means inspecting a list of typed blocks and dealing with each kind appropriately.
+
+## Managing Conversation History with Multi-Block Messages
+
+Remember that CLD doesn't store conversation history. You manage it manually, and every call you make has to carry the full history your code has assembled.
+
+That fact gains teeth with tool use. When CLD replies with a multi-block message, you must preserve the entire content structure, including all blocks.
+
+Here's how you append that assistant message to your history properly:
 
 ```python
 messages.append(
@@ -65,27 +96,43 @@ messages.append(
 )
 ```
 
-The temptation is to extract just the text, or just the tool request, and store that. Resist it. The follow-up request, in which you return the tool's result, only makes sense to CLD in the context of the complete exchange: the user's question, CLD's own reply including the tool use block with its ID, and then the result tied to that ID. Drop the tool use block and the result you send next refers to a request that, as far as the history shows, never happened. Drop the text block and you have altered what CLD said, which can subtly derail its continuation. Passing `response.content` through unchanged is both the simplest and the correct approach: whatever blocks CLD sent are exactly the blocks that go into history.
+Passing `response.content` through unchanged is both the simplest approach and the correct one. Whatever blocks CLD sent are exactly the blocks that go into your history.
 
-## The complete flow, end to end
+Resist the temptation to extract just the text, or just the tool request, and store only that. Your follow-up request, where you return the tool's result, only makes sense in the context of the complete exchange.
 
-With these pieces, the tool usage process can be stated as a five-step pattern that the remaining lessons fill in:
+Drop the tool use block, and the result you send next refers to a request that, as far as the history shows, never happened. Drop the text block, and you've altered what CLD said, which can subtly derail its continuation.
 
-1. Send the user message together with the tool schemas.
+Preserving both blocks keeps the conversation context intact for your subsequent API calls. The ID in the tool use block is what your result will tie back to.
+
+## The Complete Tool Usage Flow
+
+You now have enough pieces to state the whole process. The tool usage flow follows this pattern:
+
+1. Send the user message, together with your tool schemas, to CLD.
 2. Receive an assistant message containing a text block and a tool use block.
-3. Extract the tool information — name, input, ID — and execute the actual function.
+3. Extract the tool information — name, input, and ID — and execute the actual function.
 4. Send the tool result back to CLD, along with the complete conversation history.
 5. Receive CLD's final response, which uses the result to answer the user.
 
-Each step depends on the message structure being handled carefully. The schemas in step 1 determine the quality of the request in step 2; preserving the blocks in step 2 makes step 4 intelligible; the ID captured in step 3 is what links the result in step 4 to the request it answers. Most tool-use bugs are not exotic — they are a dropped block, a mismatched ID, or a history that does not reflect what actually happened.
+Each step depends on you handling the message structure carefully. Your schemas in step 1 determine the quality of the request in step 2.
 
-## Updating your helper functions
+Preserving the blocks in step 2 is what makes step 4 intelligible. The ID you capture in step 3 is what links your result in step 4 to the request it answers.
 
-Earlier in the course, helper functions such as `add_user_message()` and `add_assistant_message()` were introduced to keep history management tidy, along with a `chat()` function that sends the history and returns the reply. Those helpers were written for a world of single text blocks: they likely accept a string and wrap it into a message, or extract text from a response.
+Most tool-use bugs aren't exotic. They're a dropped block, a mismatched ID, or a history that doesn't reflect what actually happened.
 
-Tool use outgrows those assumptions. The assistant-message helper now needs to accept the full list of content blocks from a response, not just a string. The user-message helper will soon need to accept tool result blocks as well as plain text. And any code that displays or returns "the reply" needs a decision about what to do with each block type — show the text, act on the tool use, or both.
+## Updating Helper Functions
 
-The lesson flags this as necessary maintenance rather than presenting it as an afterthought, and it is worth treating that way in your own projects. When a new content type enters a system, every helper that touches messages is a place where the old assumption can silently corrupt the new flow. Updating the helpers to pass block lists through faithfully — storing exactly what was sent and received — is what makes multi-block conversations robust, and it sets up the next lesson: executing the requested tool and sending its result back.
+If you've been using helper functions like `add_user_message()` and `add_assistant_message()`, you'll need to update them. The same goes for a `chat()` helper that sends your history and returns the reply.
+
+Your current versions likely only support single text blocks. They probably accept a string and wrap it into a message, or extract text from a response.
+
+Now they need to accommodate more complex content structures, including tool use blocks. Your assistant-message helper has to accept the full list of content blocks from a response, not just a string.
+
+Your user-message helper will soon need to accept tool result blocks as well as plain text. And any code that displays or returns "the reply" needs a decision about each block type: show the text, act on the tool use, or both.
+
+Update your helpers to pass block lists through faithfully, storing exactly what was sent and received. That's what makes multi-block conversations robust.
+
+This handling is essential if you want to build applications that integrate CLD's tool capabilities cleanly while keeping the conversation flowing properly. Next, you'll execute the requested tool and send its result back.
 
 ## Key takeaways
 

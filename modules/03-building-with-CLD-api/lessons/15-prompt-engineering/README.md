@@ -12,53 +12,52 @@
 - Add task-specific grading criteria and read the resulting score and report.
 - Know how the techniques in the following lessons plug into this loop, one change at a time.
 
-## What prompt engineering actually is
+Before you start, grab `notebooks.zip` from the Downloads section at the end of the lesson and unzip it. Put `001_prompting.ipynb` in the same folder as your `.env` file, and fill in the notebook's last three cells as you work through this lesson.
 
-A first-draft prompt is rarely the prompt you ship. Prompt engineering is the disciplined work of taking that draft and making its output more dependable and better matched to what your application needs. The emphasis is on *dependable*: not a single impressive reply you happened to see once, but behaviour that holds up across many different inputs, including awkward ones.
-
-That is why this section starts with measurement, not tricks. The evaluation material from the previous section — generating test cases, running a prompt against them, grading the results — becomes the instrument panel. Each later technique is a change you can score before and after; without that, you are guessing whether a rewrite helped or merely changed the flavour.
-
-## The improvement loop
-
-The workflow has five stages, and the last two repeat:
-
-1. **Decide what success looks like.** Name the job the prompt must do and, at least roughly, what a good result contains. A vague goal produces vague grading.
-2. **Draft a first prompt.** Keep it simple. This version exists to be measured, not to impress.
-3. **Evaluate it.** Run it over a set of test inputs and grade every output, so you get a score plus per-case detail.
-4. **Apply one engineering technique.** Change the prompt in a deliberate way aimed at a weakness the evaluation exposed.
-5. **Evaluate again.** Confirm the change actually moved the score, and check it did not break cases that were previously fine.
-
-Then loop back to step 4, cycling until performance is good enough or further changes stop paying for themselves. Change one thing at a time: if you rewrite the opening, add guidelines, and insert examples at once, a better score tells you nothing about which edit earned it.
-
-## Setting up the notebook
-
-From the downloads at the end of the lesson page, unpack the notebooks archive. Put `001_prompting.ipynb` beside your `.env` file so it can find your API key, and fill in its final three cells as you go — those hold the prompt under development.
-
-One environment detail matters: the notebook expects an older major version of the Anthropic Python SDK. Install it, along with the dotenv helper, from inside the notebook, then restart the kernel so the new packages are actually loaded:
+One setup detail matters. The notebook expects an older major version of the Anthropic Python SDK, so install that version together with the dotenv helper, then restart the kernel so the new packages actually load:
 
 ```python
 %pip install "anthropic<1" python-dotenv
 # then restart the kernel before running the other cells
 ```
 
+Now to the idea itself. You have written a prompt; prompt engineering is how you improve it until its outputs are reliable and good enough for your application. Notice the emphasis on *reliable*. You are not chasing one impressive reply you happened to see once. You want behaviour that holds up across many different inputs, including awkward ones.
 
-## The running example: athlete meal plans
+You get there by refining in rounds: draft something basic, measure how it performs, apply a technique, and measure again. That is why this section starts with measurement rather than tricks. The evaluation work from the previous section — generating test cases, running a prompt against them, grading the results — becomes your instrument panel.
 
-The section develops one prompt throughout: given an athlete's height, weight, training goal, and dietary restrictions, produce a one-day meal plan. It is a good teaching example because checkable requirements hide inside an open-ended writing task — a sensible calorie total, restrictions respected absolutely, concrete detail. A fluent but vague plan, or one including a forbidden food, should score poorly. That mix of open-ended generation and hard constraints is what evaluation can grip.
+## The Iterative Improvement Process
 
-## Building the evaluator
+Follow this cycle, and keep going around it until the results satisfy you:
 
-The notebook provides a `PromptEvaluator` class that bundles the chores from the evaluation section: inventing test inputs, running your prompt function over them, grading outputs with a model, and producing a report. When you construct it, you can cap how many cases run in parallel:
+1. **Set a goal.** Decide what the prompt has to accomplish, and at least roughly what a good result contains. A vague goal produces vague grading.
+2. **Write an initial prompt.** Keep your first attempt basic. It exists to be measured, not to impress.
+3. **Evaluate the prompt.** Run it over a set of test inputs and grade every output, so you get a score plus per-case detail.
+4. **Apply prompt engineering techniques.** Change the prompt in a deliberate way, aimed at a weakness the evaluation exposed.
+5. **Re-evaluate.** Check that the change really helped, and that it did not break cases that were previously fine.
+
+You repeat steps 4 and 5. Each round should show measurable movement in your scores; if it does not, you have learned something too.
+
+Change one thing at a time. If you rewrite the opening, add guidelines, and insert examples all at once, a better score tells you nothing about which edit earned it. One change per round keeps every result attributable.
+
+## Setting Up Your Evaluation Pipeline
+
+You will develop one prompt through this whole section: given an athlete's height, weight, training goal, and dietary restrictions, produce a one-day meal plan.
+
+It is a good teaching example. Checkable requirements hide inside an open-ended writing task: a sensible calorie total, restrictions respected absolutely, concrete detail. A fluent but vague plan, or one that includes a forbidden food, should score poorly. That mix of open-ended generation and hard constraints is exactly what evaluation can grip.
+
+The notebook gives you a `PromptEvaluator` class that bundles the chores from the evaluation section: inventing test inputs, running your prompt function over them, grading outputs with a model, and producing a report.
+
+When you create the evaluator, you control how many cases run in parallel:
 
 ```python
 evaluator = PromptEvaluator(max_concurrent_tasks=3)
 ```
 
-Start with a small concurrency value, around three: every parallel case is another simultaneous API request, and rate limits are easy to trip while experimenting. Raise the cap later, once your quota allows. A slower run that finishes beats a fast one that dies halfway.
+Start low, around three. Every parallel case is another simultaneous API request, and rate limits are easy to trip while you are experimenting. Raise the cap later if your quota allows it. A slower run that finishes beats a fast one that dies halfway.
 
-## Generating the test dataset
+## Generating Test Data
 
-Rather than hand-writing athlete profiles, you describe the task and its inputs and let the evaluator invent cases:
+You do not need to hand-write athlete profiles. Describe the task and its inputs, and let the evaluator invent the cases for you:
 
 ```python
 cases = evaluator.generate_dataset(
@@ -74,11 +73,17 @@ cases = evaluator.generate_dataset(
 )
 ```
 
-The `task_description` tells the generator what scenario to invent, so phrase it as the real task. The `prompt_inputs_spec` is a contract: each key names a variable your prompt will receive, each value explains it, guiding the generator to plausible values in the right units. Keep `num_cases` small — two or three — while iterating; every case costs time and tokens on every run, and a handful reveals gross weaknesses. Save larger datasets for final validation. Cases land in `dataset.json` for reuse; holding the test set fixed makes scores comparable across prompt versions.
+Phrase `task_description` as the real task, because it tells the generator what scenario to invent.
 
-## The baseline prompt
+Treat `prompt_inputs_spec` as a contract. Each key names a variable your prompt will receive, and each value explains it, which guides the generator toward plausible values in the right units.
 
-With data ready, write the simplest prompt that could plausibly work. The lesson's starting point is intentionally naive — essentially asking what the person should eat, with the four inputs listed underneath:
+Keep `num_cases` small — two or three — while you iterate. Every case costs time and tokens on every run, and a handful already reveals gross weaknesses. Save larger datasets for final validation.
+
+Your cases land in `dataset.json` for reuse. Holding the test set fixed is what makes scores comparable across prompt versions, so do not regenerate it between rounds.
+
+## Writing Your Initial Prompt
+
+Now write the simplest prompt that could plausibly work. Make it deliberately naive: ask what the person should eat, and list the four inputs underneath.
 
 ```python
 def run_prompt(inputs):
@@ -95,11 +100,15 @@ def run_prompt(inputs):
     return chat(messages)
 ```
 
-The shape matters more than the wording: the prompt lives in a function taking one case's inputs and returning the reply, using the same message helpers as earlier lessons. The evaluator calls that function repeatedly, so later changes happen inside it and the harness never changes. Expect mediocrity — with no output requirements stated, CLD guesses at detail and organisation, differently each run. That is the point: it sets a floor every technique must beat on the same dataset.
+The shape matters more than the wording. Your prompt lives in a function that takes one case's inputs and returns the reply, using the same message helpers as earlier lessons. The evaluator calls that function repeatedly, so later changes happen inside it and the harness never changes.
 
-## Telling the grader what matters
+Expect mediocrity. With no output requirements stated, CLD guesses at detail and organisation, differently each run. That is the point: you are setting a floor that every technique must beat on the same dataset.
 
-A generic grader can judge fluency, but only you know what your application actually needs. When you run the evaluation, you can pass extra criteria describing the contents a good answer must have. For the meal plan, the lesson requires three things: a total calorie figure for the day, a breakdown of macronutrients, and meals specified with concrete foods, portion sizes, and times. In your own code that looks like:
+## Adding Evaluation Criteria
+
+A generic grader can judge fluency, but only you know what your application actually needs. So when you run the evaluation, pass extra criteria describing what a good answer must contain.
+
+For the meal plan, require three things: a total calorie figure for the day, a breakdown of macronutrients, and meals specified with concrete foods, portion sizes, and times.
 
 ```python
 results = evaluator.run_evaluation(
@@ -113,17 +122,31 @@ results = evaluator.run_evaluation(
 )
 ```
 
-Write criteria as observable properties, not hopes: "includes a calorie total" can be checked, "is helpful" cannot. They also define your prompt's eventual specification — if the grader demands portions and times, the prompt must soon ask for them.
+Write criteria as observable properties, not hopes. "Includes a calorie total" can be checked; "is helpful" cannot.
 
-## Reading the results
+Notice that these criteria also define your prompt's eventual specification. If the grader demands portions and times, your prompt must soon ask for them. Keep the two in step as you iterate, or you will mark the model down for omitting things it was never told to produce.
 
-An evaluation run returns two things: an aggregate numerical score and a detailed HTML report. The report is where the learning is. For each test case it shows the inputs, the prompt's output, the score, and the grading model's reasoning, so you can see *why* a case lost marks rather than merely knowing that it did.
+## Analyzing Results
 
-Do not be alarmed by the first number: a baseline around 2.3 out of 10, with a zero pass rate, is normal for an unengineered prompt judged against explicit criteria. It measures how much the prompt left unspecified, not the model. Treat the report as a defect list — omitted calorie totals point to specificity, violated restrictions to a constraint needing forceful or structural statement.
+Each run gives you two things: an aggregate numerical score, and a detailed HTML report.
 
-## Where this leads
+The report is where the learning is. For each test case it shows the inputs, the prompt's output, the score, and the grading model's reasoning. You can see *why* a case lost marks, not merely that it did.
 
-The following lessons each add one technique to this prompt — clear direct opening, specific guidelines, XML structure, examples — and re-run the same evaluation, so each score change is attributable to the technique just applied. The repeatable method matters more than the prompt: define success, draft plainly, measure, change one thing, measure again.
+Do not be discouraged by the first number. A baseline around 2.3 out of 10, with a zero pass rate, is normal for an unengineered prompt judged against explicit criteria. It measures how much the prompt left unspecified, not the model.
+
+Read the report as a defect list. Omitted calorie totals point you toward specificity. Violated restrictions point to a constraint that needs stating more forcefully, or structurally. Let the failures choose your next technique.
+
+## Next Steps
+
+With your baseline in place, you are ready to apply techniques one at a time. The following lessons each add one to this same prompt — a clear direct opening, specific guidelines, XML structure, examples — and re-run the same evaluation.
+
+Watch the score after each change. Gradually, your basic prompt becomes a reliable, high-performing tool, and you can point to the edit responsible for each gain.
+
+Remember the rhythm: one change, evaluate the impact, build on what works. The repeatable method matters more than this particular prompt, because you will run the same loop on every prompt you engineer from here on.
+
+## Downloads
+
+You will find `notebooks.zip` at the end of the lesson page. It contains `001_prompting.ipynb`, the notebook you fill in during this lesson, plus a completed version you can compare against.
 
 ## Key takeaways
 

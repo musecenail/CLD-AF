@@ -10,19 +10,23 @@
 - Choose descriptive, custom tag names that tell CLD what a section is for.
 - Recognise the situations where tagging matters most, and apply it to the running meal-plan prompt.
 
-## The boundary problem
+The previous two techniques improved *what your prompt says*: a clear, direct opening, plus specific guidelines. This lesson is about *how your prompt is laid out*.
 
-The previous two techniques improved *what the prompt says*: a clear, direct opening, plus specific guidelines. This lesson is about *how the prompt is laid out* — and it matters most precisely when prompts stop being short, self-contained requests and start being templates with data poured into them.
+It matters most when your prompts stop being short, self-contained requests and start carrying a lot of content. Then CLD can struggle to tell which pieces of text belong together, or what different sections are supposed to represent. XML tags give you a simple way to add structure and clarity, especially when you are interpolating large amounts of data.
 
-In real applications, a prompt is rarely just an instruction. It is an instruction plus material: documents to summarise, records to analyse, code to debug, a user's details to plan around. Typically that material arrives by interpolation — your code substitutes a variable into a template string. The result, from CLD's point of view, is one long stream of text in which your instructions, the substituted data, and any further instructions are simply adjacent. Nothing marks where one kind of content stops and another starts.
+In a real application, your prompt is rarely just an instruction. It is an instruction plus material: documents to summarise, records to analyse, code to debug, a user's details to plan around.
 
-When the interpolated material is short, the model can usually infer the boundaries from context. When it is long or heterogeneous, inference gets unreliable. CLD may treat part of the data as if it were an instruction, lose track of which values belong together, or struggle to tell whether a paragraph is something to analyse or something to obey. The fix is to make the boundaries explicit rather than leaving them to be guessed.
+That material usually arrives by interpolation — your code substitutes a variable into a template string. From CLD's point of view, the result is one long stream of text in which your instructions, the substituted data, and any further instructions are simply adjacent. Nothing marks where one kind of content stops and another starts.
 
-## A large-data example
+## Why Structure Matters
 
-Consider asking for a decision report on why a sales team's performance fell by thirty percent, where the prompt embeds many pages of sales records between the request and a list of analysis steps. Without delimiters, the prompt reads as: an opening request, then a wall of records, then numbered steps. The model must work out for itself that the wall of numbers is evidence to be examined, not instructions to follow, and that the steps after it are the method to apply.
+Consider a prompt where you need CLD to analyse many pages of sales records — say twenty pages of them — to explain a sales team's thirty percent performance drop. Without clear boundaries, CLD may have trouble distinguishing your instructions from the data you want analysed.
 
-Wrap the records in a tag pair and the structure becomes unambiguous:
+Your prompt reads as: an opening request, then a wall of records, then a list of analysis steps. CLD must work out for itself that the wall of numbers is evidence to be examined, not instructions to follow, and that the steps after it are the method to apply.
+
+When the interpolated material is short, CLD can usually infer the boundaries from context. When it is long or heterogeneous, that inference gets unreliable. CLD may treat part of the data as an instruction, lose track of which values belong together, or struggle to tell whether a paragraph is something to analyse or something to obey.
+
+Fix this by making the boundaries explicit. Wrap the records in a tag pair:
 
 ```text
 Write a one-page decision report on the sales team's 30% performance drop.
@@ -39,13 +43,19 @@ Follow these steps:
 5. Weigh customer feedback.
 ```
 
-Now the prompt has three visibly distinct regions — task, data, method — and the tag name itself announces what the middle region is. CLD no longer spends effort reconstructing the layout, and, just as importantly, neither does the next engineer who reads your template.
+Now your prompt has three visibly distinct regions — task, data, method — and the tag name itself announces what the middle region is. CLD no longer spends effort reconstructing the layout.
 
-## A mixed-content example
+Just as importantly, neither does the next engineer who reads your template. Structure you add for the model doubles as documentation for humans.
 
-The problem sharpens when a prompt mixes *different kinds* of content. Suppose you want CLD to debug a piece of code, and you supply both the code and the relevant documentation. Pasted one after another with no separation, the two blur together: where does the buggy code end and the reference material begin? Which text is the thing to fix, and which is the authority to fix it against? A human reader might sort it out from formatting cues; the model, reading a flat token stream, has a harder job, and mistakes here are not cosmetic — it might "correct" the documentation or quote your bug back as the recommended pattern.
+## Practical Example: Code and Documentation
 
-Tagging each part resolves it completely:
+Here is a more dramatic case. You ask CLD to debug a piece of code, and you supply both the code and the relevant documentation.
+
+Paste the two one after another with no separation, and they blur together. Where does the buggy code end and the reference material begin? Which text is the thing to fix, and which is the authority to fix it against?
+
+A human reader might sort it out from formatting cues. CLD, reading a flat token stream, has a harder job — and mistakes here are not cosmetic. It might "correct" your documentation, or quote your bug back to you as the recommended pattern.
+
+Tag each part, and the confusion disappears:
 
 ```text
 Debug the code below using the documentation provided.
@@ -59,36 +69,42 @@ Debug the code below using the documentation provided.
 </docs>
 ```
 
-Each region is labelled with its role. The instruction can now refer to those roles — "the code" versus "the documentation" — and the model can map the references onto the tagged regions without ambiguity. Whenever your prompt contains two or more kinds of material, or material plus instructions about that material, this separation is doing real work.
+Each region is labelled with its role. Your instruction can now refer to those roles — "the code" versus "the documentation" — and CLD can map the references onto the tagged regions without ambiguity.
 
-## Tag names are yours to invent
+Whenever your prompt contains two or more kinds of material, or material plus instructions about that material, this separation is doing real work.
 
-These are not official XML tags from a fixed vocabulary, and there is no schema to conform to. You invent names that describe your content, using ordinary XML syntax — an opening tag, the content, a matching closing tag. The name is part of the communication, so make it descriptive:
+## Custom Tag Names
+
+You do not need official XML tags, and there is no fixed vocabulary or schema to conform to. Invent descriptive names that make sense for your content, using ordinary XML syntax: an opening tag, the content, a matching closing tag.
+
+The name is part of the communication, so make it descriptive:
 
 - `<sales_records>` says far more than a generic `<data>`.
 - `<athlete_information>` tells CLD the enclosed values describe one person and belong together.
 - `<my_code>` and `<docs>` distinguish two materials by their roles, not just their formats.
 
-A good tag name answers the question "what is this, and what is it for?" before CLD reads a word of the content. Prefer specific nouns over generic ones, keep names consistent across prompts in the same application so conventions accumulate, and use the same names when your instructions refer to the sections — if the tag says `<sales_records>`, the instruction should say "the sales records", reinforcing the mapping.
+A good tag name answers "what is this, and what is it for?" before CLD reads a word of the content. The more specific and descriptive your names, the better CLD understands each section's purpose.
 
-Nesting is available when content has internal structure: an outer tag for a whole document, inner tags for its sections, for instance. Use it when the hierarchy is real and helps the model refer to parts precisely; avoid elaborate nesting that merely mirrors your data model for its own sake. The goal is legibility for the model, not formal correctness — although matching every opening tag with its closing tag is essential, since an unclosed tag reintroduces exactly the boundary ambiguity you were removing.
+Keep names consistent across prompts in the same application, so conventions accumulate. And use the same names when your instructions refer to the sections: if the tag says `<sales_records>`, your instruction should say "the sales records", reinforcing the mapping.
 
-## When tagging earns its keep
+Nesting is available when your content has internal structure: an outer tag for a whole document, inner tags for its sections. Use it when the hierarchy is real and helps CLD refer to parts precisely. Avoid elaborate nesting that merely mirrors your data model for its own sake.
 
-Tags are most valuable when:
+Your goal is legibility for the model, not formal correctness. But do match every opening tag with its closing tag. An unclosed tag reintroduces exactly the boundary ambiguity you were removing.
 
-- **The prompt carries a lot of context or data.** Long interpolated material is where boundary inference fails first.
-- **Different kinds of content are mixed** — code with documentation, data with instructions, examples with the real input.
-- **You want content boundaries to be unmistakable**, for instance when the data itself contains imperative-sounding text that must not be obeyed as instructions.
-- **Several variables are interpolated** into one template, and the model needs to keep each one's role straight.
+Tags are most useful when you are:
 
-That said, tags are cheap enough to use even for short content. A brief tagged block still acts as a clear delimiter and makes the prompt's structure obvious at a glance, to the model and to you. The main cost is a handful of tokens, which is negligible against the reliability gained. The cases where tags add little are single-sentence prompts with no interpolated material at all — there, there is nothing to delimit.
+- **Including a lot of context or data.** Long interpolated material is where boundary inference fails first.
+- **Mixing different types of content** — code with documentation, data with instructions, examples with the real input.
+- **Wanting content boundaries to be unmistakable**, for instance when the data itself contains imperative-sounding text that must not be obeyed as instructions.
+- **Working with complex prompts that interpolate multiple variables**, where CLD needs to keep each one's role straight.
 
-It is also worth being honest about magnitude: on a simple prompt, adding tags may not move an evaluation score dramatically, because the model was already inferring the boundaries correctly. The payoff grows with prompt complexity. Tags are best understood as insurance that scales — the more content and variety a prompt accumulates, the more they prevent the subtle misreadings that are hardest to debug after the fact.
+Even for shorter content, tags help. A brief tagged block still acts as a clear delimiter and makes your prompt's structure obvious at a glance, to CLD and to you. The main cost is a handful of tokens, which is negligible against the reliability gained.
 
-## Applied to the meal plan
+The cases where tags add little are single-sentence prompts with no interpolated material at all. There, you have nothing to delimit.
 
-In the running example, the athlete's details are exactly the kind of grouped input that benefits. Instead of listing height, weight, goal, and restrictions as loose lines, wrap them as one labelled unit:
+## Real-World Application
+
+Apply this to the running meal-plan prompt. The athlete's details are exactly the kind of grouped input that benefits. Instead of listing height, weight, goal, and restrictions as loose lines, wrap them as one labelled unit:
 
 ```text
 <athlete_information>
@@ -101,7 +117,15 @@ Dietary restrictions: vegetarian
 Generate a one-day meal plan for this athlete, following the guidelines.
 ```
 
-The tag declares that these four values describe a single person and should be considered together — the calorie target depends on height, weight, and goal jointly, and the restriction constrains every meal. Grouping them under a descriptive name reinforces that joint reading, and it gives the instruction a clean referent: "this athlete" points at the tagged block. In the templated version, the values inside the tags are the interpolated variables, so the structure stays fixed while the data changes from case to case — which is precisely the production shape this technique is designed for.
+The tag declares that these four values describe a single person and should be considered together. The calorie target depends on height, weight, and goal jointly, and the restriction constrains every meal. Grouping them under a descriptive name reinforces that joint reading.
+
+It also gives your instruction a clean referent: "this athlete" points at the tagged block.
+
+In the templated version, the values inside the tags are your interpolated variables, so the structure stays fixed while the data changes from case to case. That is precisely the production shape this technique is designed for.
+
+Be honest about magnitude, though. On a simple prompt, adding tags may not move your evaluation score dramatically, because CLD was already inferring the boundaries correctly. The payoff grows with prompt complexity.
+
+Think of tags as insurance that scales. The more content and variety your prompt accumulates, the more they prevent the subtle misreadings that are hardest to debug after the fact.
 
 ## Key takeaways
 

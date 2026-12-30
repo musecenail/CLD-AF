@@ -12,20 +12,30 @@
 - Report tool failures back to CLD as error results instead of letting exceptions break the conversation.
 - Route tool names to their Python implementations through a single dispatch function that is easy to extend.
 
-## The signal that drives the loop
+If you are following along in the notebook, download `notebooks.zip` from the Downloads section at the end of the lesson and unzip it. Put `001_tools_008.ipynb` in the same folder as your `.env` file.
 
-The previous lesson sketched a loop with a placeholder test: continue while CLD is asking for a tool, stop when it is not. This lesson replaces the placeholder with the real mechanism, and it turns out to be a single field on the response message. Every message CLD returns carries a `stop_reason` explaining why generation ended. When CLD ends its turn in order to hand control to a tool, that field holds the string `"tool_use"`. When it ends because it has said what it wanted to say, the field holds something else.
+The notebook needs an older version of the Anthropic Python SDK. Run `%pip install "anthropic<1" python-dotenv` in a new cell, then restart the notebook's kernel.
 
-That gives you a clean, unambiguous branch:
+To build a conversation system with tools, you need a loop. You keep calling CLD, running whatever tools it asks for, and sending the results back.
+
+You stop when CLD no longer asks for a tool. That is your signal that its reply is the final answer for the user.
+
+## Detecting Tool Requests
+
+So how do you know whether CLD wants a tool? Check the `stop_reason` field on the response message.
+
+When CLD pauses so that you can run a tool, `stop_reason` is set to `"tool_use"`. When CLD has simply finished saying what it wanted to say, the field holds something else.
+
+That gives you a clean test for leaving the loop:
 
 ```python
 if response.stop_reason != "tool_use":
-    break
+    break  # CLD is done, no more tools needed
 ```
 
-## The loop, fully assembled
+## The Conversation Loop
 
-With the exit test settled, the conversation function can be written for real. It takes the message history, and on each pass it calls the chat helper with the history and the list of tool schemas CLD may use, records the reply, shows any accompanying text, checks the stop reason, and — if a tool was requested — executes it and appends the results before looping.
+Now you can write the main conversation function. It takes your message history and repeats a simple pattern:
 
 ```python
 def run_conversation(messages):
@@ -43,77 +53,120 @@ def run_conversation(messages):
     return messages
 ```
 
-Note also what the loop does not contain: no round counter, no list of expected tools, no branching on the question's content. It is deliberately generic. The same function drives a one-call lookup and a five-call chain, because the decision to continue lives in CLD's replies. Returning the full history at the end, rather than just the final text, leaves the caller free to extract the answer, inspect the tool traffic, or continue the conversation with a follow-up question appended to the same list.
+Walk through one pass. You call `chat` with the history and the schemas for the tools CLD may use.
 
-## Several requests in one reply
+You then record CLD's reply in the history, exactly as it arrived. You also print any text that came with it, so the user can see CLD explaining what it is about to do.
 
-A single response may contain more than one tool use block. If a user asks two independent things together — say, two separate arithmetic questions — CLD can request both calculations in the same message rather than waiting for the first result before asking for the second. The content list then holds some mixture of text blocks and multiple tool use blocks, each block carrying its own identifier, tool name, and input dictionary.
+Next, you check `stop_reason`. If CLD did not ask for a tool, you break out of the loop.
 
-Your execution code must therefore treat the response as a collection to be filtered, not a single request to be found. The pattern is a list comprehension that keeps only blocks whose type is `tool_use`, followed by a loop over those blocks:
+If CLD did ask, you run the requested tools with `run_tools`. You append the results to the history as a user message, and the loop goes around again.
+
+Notice what is not in this function. There is no counter, no list of tools you expect, and no branching on the content of the question.
+
+That is deliberate. The same loop handles a single quick lookup and a chain of five dependent calls, because the decision to continue lives in CLD's replies, not in your code.
+
+Also notice that the function returns the full history, not just the final text. That leaves you free to pull out the answer, inspect the tool traffic, or append a follow-up question and keep going.
+
+## Handling Multiple Tool Calls
+
+CLD can ask for more than one tool in a single response. Keep that in mind when you write the execution code.
+
+Say the user asks two independent arithmetic questions in one message. CLD may request both calculations at once instead of waiting for the first answer before asking for the second.
+
+In that case, `message.content` holds a mix of blocks: some text, and several tool use blocks. Each tool use block carries its own id, tool name, and input dictionary.
+
+So do not write code that looks for "the" tool request. Treat the response as a collection, filter it down to the tool use blocks, and process each one:
 
 ```python
 def run_tools(message):
-    requests = [block for block in message.content
-                if block.type == "tool_use"]
-    results = []
-    for request in requests:
-        # execute one request, build its result block,
-        # and append that block to results
+    tool_requests = [
+        block for block in message.content
+        if block.type == "tool_use"
+    ]
+
+    tool_result_blocks = []
+
+    for tool_request in tool_requests:
+        # Process each tool request...
         ...
-    return results
 ```
 
-Filtering by type, rather than assuming positions, is the same defensive habit used throughout this section. Text may precede, follow, or sit between tool requests, and the count of requests varies. The comprehension expresses exactly what you mean — every tool request in this message — and the loop guarantees each one gets processed. Skipping one is not a harmless omission: CLD expects a result for every request it made, matched by identifier, and a missing result leaves the history malformed for the next call.
+## Tool Result Blocks
 
-## Anatomy of a tool result block
+Each tool use block needs a matching tool result block in reply. You connect the two through their ids.
 
-Each executed request is answered with a tool result block, a plain dictionary with four fields. The `type` is the literal string `"tool_result"`, which is how CLD recognises the block's purpose inside a user message. The `tool_use_id` copies the `id` of the request being answered; this is the link that pairs result to request, and it is what makes ordering flexible, since CLD matches by identifier rather than position. The `content` holds the tool's output serialised as a string — for structured outputs, JSON encoding via `json.dumps` is the natural choice, because it preserves types and nesting in a form CLD reads easily. Finally, `is_error` is a boolean declaring whether execution succeeded.
+A tool result block is a plain dictionary with four fields:
 
 ```python
-block = {
+tool_result_block = {
     "type": "tool_result",
-    "tool_use_id": request.id,
-    "content": json.dumps(output),
+    "tool_use_id": tool_request.id,
+    "content": json.dumps(tool_output),
     "is_error": False,
 }
 ```
 
-## Failures are results too
+The `type` field is the literal string `"tool_result"`. That is how CLD recognises what the block is for when it appears inside a user message.
 
-Tools fail. Inputs arrive malformed, files are missing, networks time out, and occasionally CLD itself supplies an argument of the wrong shape. The design question is what your code does at that moment. Letting the exception propagate would crash the conversation and waste everything CLD had done so far. The better behaviour, and the one the API is built for, is to catch the failure and report it as a tool result with `is_error` set to true and the error message as the content. CLD then sees what went wrong in the next turn and can react — correcting its arguments, choosing a different tool, or explaining the problem to the user.
+The `tool_use_id` copies the `id` of the request you are answering. Because CLD matches results to requests by this id, the order of your result blocks is not what ties them together.
+
+The `content` field holds the tool's output as a string. If your output is structured, serialise it with `json.dumps`, which preserves types and nesting in a form CLD can read easily.
+
+Finally, `is_error` tells CLD whether the tool succeeded. Here it is `False`, because the tool ran fine.
+
+## Error Handling
+
+Tools fail sometimes. An input arrives in the wrong shape, a file is missing, or a network call times out.
+
+When that happens, you still owe CLD a result block. Letting the exception crash your program would throw away everything CLD has done so far.
+
+Instead, catch the error and report it back as a result. Set `is_error` to `True` and put the error message in `content`:
 
 ```python
 import json
 
 def run_tools(message):
-    requests = [b for b in message.content if b.type == "tool_use"]
-    results = []
+    tool_requests = [
+        block for block in message.content
+        if block.type == "tool_use"
+    ]
+    tool_result_blocks = []
 
-    for request in requests:
+    for tool_request in tool_requests:
         try:
-            output = run_tool(request.name, request.input)
-            results.append({
+            tool_output = run_tool(tool_request.name, tool_request.input)
+            tool_result_block = {
                 "type": "tool_result",
-                "tool_use_id": request.id,
-                "content": json.dumps(output),
+                "tool_use_id": tool_request.id,
+                "content": json.dumps(tool_output),
                 "is_error": False,
-            })
-        except Exception as exc:
-            results.append({
+            }
+        except Exception as e:
+            tool_result_block = {
                 "type": "tool_result",
-                "tool_use_id": request.id,
-                "content": f"Error: {exc}",
+                "tool_use_id": tool_request.id,
+                "content": f"Error: {e}",
                 "is_error": True,
-            })
+            }
 
-    return results
+        tool_result_blocks.append(tool_result_block)
+
+    return tool_result_blocks
 ```
 
-Observe that both branches append exactly one block per request, with the same identifier. That symmetry is the invariant CLD depends on: every request is answered exactly once, success or failure. The error text itself deserves care. A message that names the problem concretely — which argument was invalid, what values are acceptable — gives CLD something actionable, which is why the earlier lesson on tool functions stressed raising descriptive errors. Vague failures produce vague retries; specific failures often produce a corrected call on the very next turn, with no human involvement. This self-repair loop is one of the quiet strengths of the tool use design, and it only works if your code faithfully delivers the bad news instead of swallowing it or crashing.
+Look at the symmetry. Both branches append exactly one block per request, stamped with the same id.
 
-## Routing names to functions
+That is the invariant CLD depends on: every request is answered exactly once, whether it succeeded or failed.
 
-One piece remains: turning a tool name and an input dictionary into an actual function call. CLD refers to tools by the names declared in their schemas, so your code needs a dispatch step that maps each name to the Python function implementing it, unpacking the input dictionary into keyword arguments.
+Make your error message concrete — which argument was invalid, and what values would be acceptable. Vague failures produce vague retries, while a specific failure often gets you a corrected call on the next turn.
+
+CLD can then fix its arguments, pick a different tool, or explain the problem to the user. None of that happens if you swallow the error or let it crash the conversation.
+
+## Scalable Tool Routing
+
+One piece is still missing. You need to turn a tool name and an input dictionary into an actual function call.
+
+Put that job in a small routing function that maps each name to its implementation:
 
 ```python
 def run_tool(tool_name, tool_input):
@@ -122,22 +175,44 @@ def run_tool(tool_name, tool_input):
     elif tool_name == "another_tool":
         return another_tool(**tool_input)
     raise ValueError(f"Unknown tool: {tool_name}")
+
+    # Add more tools as needed
 ```
 
-Keeping this routing in one small function, separate from the loop and from the result-packaging code, is what makes the system grow gracefully. The loop never changes when tools are added; `run_tools` never changes either, because it delegates by name. Adding a capability means writing the function, writing its schema, listing the schema among those passed to `chat`, and adding one branch here. Raising on an unrecognised name, rather than silently returning nothing, is also deliberate: an unknown name indicates a mismatch between schemas and implementations, and surfacing it through the error-result path tells CLD something went wrong instead of feeding it an empty success.
+The pattern is simple. You compare the name CLD sent against the names in your schemas, call the matching function, and unpack the input dictionary into keyword arguments with `**`.
 
-## The complete rhythm
+Keeping this routing separate is what lets your system grow. Your conversation loop does not change when you add a tool, and neither does `run_tools`, because it delegates by name.
 
-Step back and the whole mechanism is a short cycle repeated until CLD is satisfied. You send the history plus schemas. CLD replies with text, tool requests, or both. You record the reply, run every requested tool, package each outcome — success or failure — as a result block stamped with the matching identifier, and append those blocks as a user message. Then you send the enlarged history again. Each cycle, CLD builds on everything before it: the original question, its own earlier requests, and the results you returned. When a reply arrives whose stop reason is not `"tool_use"`, the cycle ends and that reply is the answer.
+To add a capability, you write the function, write its schema, include the schema in the list you pass to `chat`, and add one branch here. That is all.
+
+Raising an error for an unknown name is deliberate. An unrecognised name means your schemas and your implementations have drifted apart, and you want that surfaced through the error-result path rather than hidden behind an empty success.
+
+## Complete Workflow
+
+Step back and look at the whole cycle:
+
+- You send the user message to CLD, along with the available tools.
+- CLD responds with text, tool requests, or both.
+- You execute every requested tool and build a result block for each one.
+- You send those results back as a user message.
+- You repeat until CLD gives a final answer with no tool requests.
+
+Each round, CLD builds on everything that came before: the original question, its own earlier requests, and the results you returned.
+
+That growing history is what lets CLD use several tools across several turns and still produce one coherent answer to a complex request. To the user, it feels like a single seamless exchange.
+
+## Downloads
+
+The lesson's `notebooks.zip` includes `001_tools_008.ipynb`, the completed notebook for this lesson.
 
 ## Key takeaways
 
-- `response.stop_reason == "tool_use"` is the signal to execute tools and continue; any other value means CLD's reply is final.
-- The loop sends history and schemas, records the reply, checks the stop reason, runs requested tools, appends results as a user message, and repeats.
-- A response can contain several tool use blocks; filter `message.content` by block type and process every request.
+- `response.stop_reason == "tool_use"` is your signal to run tools and continue; any other value means CLD's reply is final.
+- Your loop sends the history and schemas, records the reply, checks the stop reason, runs the requested tools, appends the results as a user message, and repeats.
+- A response can contain several tool use blocks, so filter `message.content` by block type and process every request.
 - Each tool result block carries `type`, a `tool_use_id` matching the request, string `content` (JSON for structured output), and an `is_error` flag.
-- Catch tool exceptions and return them as error results with descriptive messages, so CLD can correct itself instead of the conversation crashing.
-- A single `run_tool` dispatch function maps tool names to implementations and unpacks inputs with `**`, keeping the loop unchanged as tools are added.
+- Catch tool exceptions and return them as error results with descriptive messages, so CLD can correct itself instead of your conversation crashing.
+- A single `run_tool` dispatch function maps tool names to implementations and unpacks inputs with `**`, so your loop stays unchanged as you add tools.
 
 ---
 

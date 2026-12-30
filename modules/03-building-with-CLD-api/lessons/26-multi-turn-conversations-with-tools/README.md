@@ -12,23 +12,46 @@
 - Refactor the chat helper so it can forward tool schemas and return the whole message object instead of only its text.
 - Extract readable text from a multi-block message when you need something to show a person.
 
-## Why one tool call is often not enough
+First, get your notebook ready. Download `notebooks.zip` from the Downloads section at the end of this lesson and unzip it.
 
-The earlier tool lessons handled a tidy case: the user asks something, CLD requests one function, you run it, you send the result back, and CLD answers. Real questions are frequently less tidy. Some of them decompose into a chain, where the output of one step becomes the input to the next, and CLD cannot even formulate the second request until it has seen the first result.
+Put `001_tools_007.ipynb` in the same folder as your `.env` file. As before, the notebook needs an older version of the Anthropic Python SDK:
 
-A small date example makes the dependency obvious. Suppose someone asks which day of the week falls a hundred and three days from now. CLD does not know today's date from its own knowledge, and it is also not the most reliable calculator for date arithmetic. Two separate capabilities are needed, in a fixed order. First, a function that reports the current date and time supplies the starting point. Only once that value is known can a second function, one that adds a duration to a date-time, be called with sensible arguments. Neither call alone answers the question, and the second call cannot be prepared in advance because its main argument is precisely what the first call produces.
+```python
+%pip install "anthropic<1" python-dotenv
+```
 
-That ordering constraint is the defining feature of this pattern. It differs from asking two independent questions at once, where both requests could be issued together. Here the requests are sequential by necessity: information flows from tool, to CLD, and back out into the next tool request. Your application therefore has to be prepared for CLD to ask, receive, think again, and ask for something else — possibly several times — before it finally has enough material to compose an answer for the user. If your code assumes exactly one round trip, it will either stop after the first result and present an unfinished exchange, or it will need awkward special-case handling for every possible chain length. A general loop removes that assumption.
+Run that in a new cell, then restart the notebook's kernel so the packages load.
 
-## The exchange, step by step
+Now consider a harder kind of question. So far, you've handled a tidy case: CLD requests one function, you run it, you send the result back, and CLD answers.
 
-It helps to picture the conversation history growing one message at a time. The user message opens the exchange with the original question. CLD's first reply is not an answer but a request, expressed as a tool use block naming the current-date function and carrying whatever arguments that function needs. Your server notices the request, runs the function locally, and appends a user-role message containing a tool result block with the date. That message goes back to CLD as part of the full history on the next request.
+Real questions are often less tidy. When you build applications with multiple tools, CLD may need to call several of them in sequence to answer a single user question.
 
-Now CLD has the starting date, so it can reason about what remains: adding the offset. Its next reply contains another tool use block, this time for the duration-adding function, with arguments built from the date it just received plus the number of days from the original question. Your server runs that function too and returns a second tool result. Only on the following turn, with both the starting point and the computed target date in its history, does CLD reply with ordinary text naming the weekday.
+Suppose a user asks what day of the week falls 103 days from today. CLD doesn't know today's date from its own knowledge, and it isn't the most reliable calculator for date arithmetic either.
 
-## A loop instead of a fixed sequence
+So it needs two capabilities, in a fixed order. First it gets the current date, then it adds 103 days to that date.
 
-Because you cannot know in advance how many rounds a question will need — zero for a question CLD can answer directly, one for a simple lookup, several for a chained calculation — the natural control structure is a loop with an exit test. In outline:
+Neither call alone answers the question. And the second call can't be prepared in advance, because its main argument is exactly what the first call produces.
+
+Unlike two independent questions, which could be asked at once, these requests are sequential by necessity. Information flows from a tool, to CLD, and back out into the next tool request. Your application has to handle that automatically.
+
+## The Multi-Turn Tool Pattern
+
+Walk through what happens behind the scenes, and watch your conversation history grow one message at a time:
+
+1. Your user asks what day falls 103 days from today.
+2. CLD responds with a tool use block requesting `get_current_datetime`. This isn't an answer yet — it's a request.
+3. Your server calls that function and returns the result in a user-role message holding a tool result block.
+4. Now CLD has the starting date, so it can reason about what remains. It requests `add_duration_to_datetime`, with arguments built from the date it just received plus the offset from the original question.
+5. Your server calls that function too and returns a second tool result.
+6. CLD now has both the starting point and the computed target date in its history, so it replies with ordinary text naming the weekday.
+
+That could repeat several times for a longer chain. If your code assumes exactly one round trip, it will stop after the first result and present an unfinished exchange, or you'll end up with awkward special cases for every possible chain length.
+
+## Building a Conversation Loop
+
+You can't know in advance how many rounds a question needs. It might be zero, for a question CLD can answer directly. It might be one, for a simple lookup. It might be several, for a chained calculation.
+
+So you need a conversation loop that continues until CLD stops requesting tools. Here's the shape of it:
 
 ```python
 def run_conversation(messages):
@@ -39,39 +62,53 @@ def run_conversation(messages):
         if not asks_for_a_tool(response):
             break
 
-        results = run_tools(response)
-        add_user_message(messages, results)
+        tool_result_blocks = run_tools(response)
+        add_user_message(messages, tool_result_blocks)
 
     return messages
 ```
 
-Read it as a small state machine. Each iteration sends the current history, records CLD's reply in that history immediately, and then decides. If the reply contains no tool request, it must be the final answer, so the loop breaks and the completed history is returned. If it does contain a request, you execute the requested work, append the results as the next user message, and go around again, giving CLD a chance to use those results — either to answer or to request something further.
+Read it as a small state machine. Each iteration sends your current history and records CLD's reply in that history immediately.
 
-## Making the helpers block-aware
+Then you decide. If the reply contains no tool request, it must be the final answer, so you break and return the completed history.
 
-The loop above leans on helper functions written earlier in the course, and those helpers were built for a simpler world in which messages were plain strings. Tool traffic breaks that assumption: an assistant reply may mix explanatory text with one or more tool use blocks, and a user message may consist entirely of tool result blocks. Before the loop can work, the helpers need to handle all of these shapes.
+If it does contain a request, you execute the requested work and append the results as the next user message. Then you go around again, giving CLD the chance to use those results — either to answer, or to request something further.
 
-The message-adding helpers are the first to change. Instead of assuming their argument is a string, they should accept three kinds of input: a string for ordinary typed messages, a list of blocks for tool results, and a complete message object as returned by the API. The trick is to normalise at the boundary. If the caller passes a full message object, store its `content` — the list of blocks — in the history; otherwise store whatever was passed, unchanged.
+That loop leans on helper functions you wrote earlier in the course, and those helpers were built for a simpler world. Before the loop can work, you need to update them.
+
+## Refactoring Helper Functions
+
+Your helpers assumed messages were plain strings. Tool traffic breaks that assumption.
+
+An assistant reply may mix explanatory text with one or more tool use blocks. A user message may consist entirely of tool result blocks. Your helpers need to handle all of these shapes.
+
+### Updating Message Handlers
+
+Start with `add_user_message` and `add_assistant_message`. They currently assume you're always working with plain text, so update them to handle full message objects:
 
 ```python
 from anthropic.types import Message
 
-def add_user_message(messages, content):
-    if isinstance(content, Message):
-        content = content.content
+
+def add_user_message(messages, message):
+    content = message.content if isinstance(message, Message) else message
     messages.append({"role": "user", "content": content})
 
-def add_assistant_message(messages, content):
-    if isinstance(content, Message):
-        content = content.content
+
+def add_assistant_message(messages, message):
+    content = message.content if isinstance(message, Message) else message
     messages.append({"role": "assistant", "content": content})
 ```
 
-## Letting the chat helper carry tools
+The trick is to normalise at the boundary. If you pass a complete message object, the helper stores its `content` — the list of blocks — in your history.
 
-The second helper to revisit is the one that actually calls the API. In its earlier form it accepted messages, an optional system prompt, sampling settings, and stop sequences, and it returned only the text of CLD's reply. Both halves of that design need to change for tool work.
+Otherwise, it stores whatever you passed, unchanged. That lets you pass a string for an ordinary typed message, a list of blocks for tool results, or a complete message object from the API.
 
-On the way in, the helper must be able to forward tool schemas. The clean approach is to build the request parameters as a dictionary, always including the essentials — model, token limit, messages, temperature, stop sequences — and then adding optional entries only when the caller supplied them. If a list of tools was passed, it goes in under the `tools` key; if a system prompt was passed, it goes in under `system`. Building the dictionary conditionally avoids sending empty or null values for features a particular call is not using.
+### Updating the Chat Function
+
+Next, modify your `chat` function. In its earlier form it accepted messages, an optional system prompt, sampling settings, and stop sequences — and it returned only the text of CLD's reply.
+
+Both halves of that design need to change. On the way in, the function must accept a list of tools and forward those schemas. On the way out, it must return the full message instead of just text:
 
 ```python
 def chat(messages, system=None, temperature=1.0,
@@ -90,11 +127,19 @@ def chat(messages, system=None, temperature=1.0,
     return client.messages.create(**params)
 ```
 
-On the way out, the helper should return the complete message object rather than extracted text. That may feel like a step backwards if you liked receiving a tidy string, but text alone throws away exactly the information the loop needs: whether a tool was requested, which tool, with what arguments, and under what identifier. The full message preserves all of that, along with metadata such as the stop reason. Callers who only want prose can extract it, which leads to the third helper.
+Build your request parameters as a dictionary. Always include the essentials — model, token limit, messages, temperature, and stop sequences.
 
-## Pulling text back out
+Then add optional entries only when the caller supplied them. Tools go in under the `tools` key, and a system prompt goes in under `system`.
 
-Returning full messages creates a recurring small need: showing a human what CLD said, or logging progress during a multi-round exchange. A tiny extraction helper covers it by walking the content blocks, keeping the ones whose type is text, and joining their text with newlines.
+Returning the complete message object may feel like a step backwards if you liked receiving a tidy string. But text alone throws away exactly what your loop needs.
+
+You need to know whether a tool was requested, which tool, with what arguments, and under what identifier. The full message preserves all of that, along with metadata such as the stop reason.
+
+### Extracting Text from Messages
+
+Returning full messages creates a recurring small need. Sometimes you just want to show a human what CLD said, or log progress during a multi-round exchange.
+
+So create a helper that extracts text when you need it:
 
 ```python
 def text_from_message(message):
@@ -103,7 +148,22 @@ def text_from_message(message):
     return "\n".join(parts)
 ```
 
-## Where this leaves the design
+This walks the content blocks, keeps the ones whose type is text, and joins them together with newlines. That's what you display to users as the final response, while your history keeps every block intact.
+
+## Key Improvements
+
+These refactoring steps prepare your code for robust tool handling:
+
+- **Flexible message handling** — your helper functions can now work with different message formats: strings, block lists, and full message objects.
+- **Tool support in chat** — your chat function can receive tool schemas and pass them through when a call needs them.
+- **Full message returns** — you get complete message objects instead of just text, preserving all blocks and metadata.
+- **Text extraction utility** — you have an easy way to get readable text from complex messages when you need to show it to a person.
+
+With these foundations in place, you're ready to implement the conversation loop itself. That's what lets CLD use as many tools as it needs, one after another, to answer a user's question.
+
+## Downloads
+
+- **Notebooks (`notebooks.zip`)** — includes `001_tools_007.ipynb`, the completed notebook for this lesson.
 
 ## Key takeaways
 

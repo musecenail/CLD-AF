@@ -11,41 +11,81 @@
 - Build and test the first tool of the reminder project, a function that returns the current date and time in a caller-chosen format.
 - Understand what remains after the function exists: describing it to CLD with a schema and wiring it into the chat flow.
 
-## Setup for the notebook
+Before you write any code, get the notebook ready. Download `notebooks.zip` from the Downloads section at the end of this lesson and unzip it.
 
-The hands-on work for this part of the course lives in a downloadable notebook. The lesson provides a `notebooks.zip` archive in its Downloads section; unzip it and place `001_tools.ipynb` in the same folder as your `.env` file, so the notebook can pick up your API key the same way earlier lessons did.
+Put `001_tools.ipynb` in the same folder as your `.env` file. That way the notebook picks up your API key the same way your earlier lessons did.
 
-One version detail matters: the notebook expects an older release line of the Anthropic Python SDK. Install it, together with `python-dotenv`, from a notebook cell and then restart the kernel so the new packages are actually loaded:
+One version detail matters. The notebook expects an older release line of the Anthropic Python SDK, so install that version together with `python-dotenv`:
 
 ```python
 %pip install "anthropic<1" python-dotenv
 ```
 
-## What a tool function is
+Run that in a new cell, then restart the notebook's kernel. Restarting is what makes the newly installed packages actually load.
 
-Recall the loop from the introduction to tool use: CLD requests information, your server retrieves it, and the result goes back. The tool function is the piece of your code that does the retrieving. It is a plain Python function — nothing exotic, no special base class, no registration ceremony. When CLD decides it needs something to help the user, your application calls the corresponding function with the arguments CLD supplied, and whatever the function returns becomes the material sent back to CLD.
+Now think about why you're here. When you build Al applications with CLD, you often need to give it things it doesn't have on its own.
 
-A concrete picture: the user asks what time it is. CLD cannot know, so it requests the date-and-time tool, your code runs that function, and the returned time string travels back to CLD, which phrases the answer. From the function's point of view, it was simply called with some arguments and returned a value, exactly like any other function in your program. All the Al-specific machinery lives around it — in how CLD is told the function exists, how its request is parsed, and how the result is packaged — not inside the function itself. That separation is what keeps tool code organised and testable: you can call the function directly in a notebook cell, check its output, and only then involve the model.
+Sometimes that's live information, like the current time. Sometimes it's the ability to perform an action in your system, like setting a reminder.
 
-The reminder project needs three such functions — current date and time, adding a duration, and setting a reminder — and this lesson builds the first. A weather function serves as the running illustration of good practice along the way: it checks that a location was actually supplied, raises an error if not, and otherwise calls a weather API and returns the result as JSON. Even in that sketch, the shape is the same as the clock function: validate, do the real work, return something CLD can use.
+Tool functions are how you provide both. They're Python functions that CLD can ask you to run when it needs extra data to help a user.
 
-## Best practices that matter because CLD is the caller
+You already know the three tools this project needs: getting the current date and time, adding a duration to a date, and setting a reminder.
 
-Writing a function for a human programmer and writing one for a model to call are mostly the same discipline, with a few emphases that become critical when the caller is CLD.
+You'll start with the first one. It's the simplest, so you can focus on the pattern itself.
 
-**Use descriptive names.** The function name and every parameter name should say plainly what they mean. This is not just readability for the next developer. The names are part of what CLD sees when deciding whether and how to call the tool, so a clear name is effectively documentation the model reads at decision time. A parameter called `date_format` tells CLD what to put there; a parameter called `fmt` or `x` invites guessing.
+## What Are Tool Functions?
 
-**Validate inputs.** Check that required parameters are present and sane before doing any work, and raise an error when they are not. CLD will usually supply reasonable arguments, but "usually" is doing a lot of work in that sentence. Validation is your guarantee that a malformed request fails loudly and immediately instead of producing a quietly wrong result — a reminder set for the wrong day because an empty or nonsensical value slipped through. Treat tool arguments the way you would treat any untrusted input at a system boundary, because that is what they are.
+A tool function is a plain Python function. There's no special base class and no registration ceremony.
 
-**Make error messages meaningful.** This is the practice that surprises people. When your function raises an error, the error message can be shown to CLD, and CLD can respond by trying again with corrected parameters. So the message is not only a debugging aid for you; it is feedback to the model. A message that names the problem precisely — for example, that a location value cannot be empty — gives CLD what it needs to fix the call. A vague failure gives it nothing to work with, and it may repeat the same mistake or give up. Write error messages as if a capable colleague will read them and retry, because that is roughly what happens.
+Your code executes it when CLD decides it needs extra information to help a user. CLD supplies the arguments, your function runs, and whatever it returns becomes the material you send back.
 
-Together these practices turn the tool function into a small, well-defended unit: clearly named so CLD calls it correctly, guarded so bad input cannot cause harm, and communicative when something is wrong so the conversation can recover instead of breaking.
+Take a simple example. A user asks what time it is right now.
 
-## Building the current date and time tool
+CLD can't know that from its own knowledge, so it requests your date and time tool. Your code runs the function, the time string travels back, and CLD phrases the answer.
 
-The first tool returns the current date and time, formatted according to a format string the caller provides. Letting the caller choose the format makes the tool flexible: sometimes CLD needs a full timestamp to compute from, and sometimes it only needs the hour and minute to answer a question. Rather than building several narrow tools, one tool with a format parameter covers both.
+From the function's point of view, nothing unusual happened. It was called with some arguments and it returned a value, exactly like any other function in your program.
 
-An equivalent implementation in your own code looks like this:
+All the Al-specific machinery lives around the function, not inside it. Telling CLD the function exists, reading its request, and packaging the result are separate concerns you'll handle in the next lessons.
+
+Look at a weather tool to see the shape. It takes a location, checks that the location was actually supplied, and raises an error if it wasn't.
+
+If the input is fine, it calls a weather API and returns the result as JSON. Validate, do the real work, return something CLD can use.
+
+## Best Practices for Tool Functions
+
+Writing a function for CLD to call is mostly the same discipline as writing one for a human programmer. A few emphases become critical when the caller is a model, so follow these guidelines.
+
+- **Use descriptive names.** Your function name and every parameter name should say plainly what they mean.
+
+This isn't just readability for the next developer. Those names are part of what CLD sees when it decides whether and how to call your tool.
+
+A parameter called `date_format` tells CLD what to put there. A parameter called `fmt` or `x` invites guessing, and guessing is what you're trying to design out.
+
+- **Validate inputs.** Check that required parameters are present and sane before you do any work, and raise an error when they aren't.
+
+CLD will usually supply reasonable arguments. But "usually" is doing a lot of work in that sentence.
+
+Validation is your guarantee that a malformed request fails loudly and immediately. Without it, a bad value can slip through and produce a quietly wrong result, like a reminder set for the wrong day.
+
+Treat tool arguments the way you'd treat any untrusted input at a system boundary. That's what they are.
+
+- **Provide meaningful error messages.** This is the practice that surprises people, so slow down on it.
+
+When your function raises an error, that message can be shown to CLD. CLD can then try again with corrected parameters.
+
+So your error message isn't only a debugging aid for you. It's feedback to the model, written for a reader who will act on it.
+
+Say the weather function raises an error because the location is empty. A message that names that problem precisely gives CLD what it needs to fix the call and supply a proper location.
+
+A vague failure gives it nothing to work with. It may repeat the same mistake, or give up entirely.
+
+## Building Your First Tool Function
+
+Now build the first tool. It returns the current date and time, formatted according to a format string the caller provides.
+
+Letting the caller choose the format keeps one tool flexible. Sometimes CLD needs a full timestamp to compute from. Sometimes it only needs the hour and minute to answer a question.
+
+Rather than building several narrow tools, you build one tool with a format parameter and let it cover both cases. Here's an equivalent implementation:
 
 ```python
 from datetime import datetime
@@ -57,15 +97,43 @@ def get_current_datetime(date_format="%Y-%m-%d %H:%M:%S"):
     return datetime.now().strftime(date_format)
 ```
 
-Walk through it piece by piece. The function imports `datetime` from Python's standard library. Its single parameter, `date_format`, has a default value that produces a full timestamp: four-digit year, month, and day, followed by hour, minute, and second. Because there is a default, the tool can be called with no argument at all and still return something useful — a sensible design for a parameter CLD might reasonably omit. The first thing the body does is validate: if the format is empty, raise a `ValueError` whose message names the parameter and the problem. Only after that check does it read the current moment with `datetime.now()` and render it with `strftime`, which interprets the percent codes in the format string.
+Walk through it piece by piece. You import `datetime` from Python's standard library.
 
-Test the function directly before involving CLD at all. With no argument, it returns a full timestamp in the default layout, something like a date followed by a 24-hour time. With a shorter format such as `"%H:%M"`, it returns just the hour and minute. Trying a couple of formats confirms both that the default works and that the parameter genuinely controls the output — the two behaviours CLD will rely on.
+Your single parameter, `date_format`, has a default value. That default produces a full timestamp: four-digit year, month, and day, then hour, minute, and second.
 
-The validation check deserves a second look, because in this particular function an empty format is unlikely: CLD has little reason to pass an empty string. The check is there to establish the pattern while the stakes are low. In later tools, where arguments come from parsing a user's words and mistakes are more plausible, the same pattern — validate early, raise with a clear message — is what lets CLD notice the problem and correct itself. Habits formed on the simple tool carry over to the consequential ones.
+Because there's a default, the tool works even when it's called with no argument at all. That's a sensible design for a parameter CLD might reasonably leave out.
 
-## Where this leaves us
+The first thing your function body does is validate. If the format is empty, you raise a `ValueError` whose message names the parameter and the problem.
 
-A function alone does nothing for CLD, because CLD does not know it exists. It cannot see your Python code, your function signatures, or your docstrings unless you describe them in a form the API accepts. So creating the function is step one of three: next comes a JSON schema that describes the function to CLD — its name, its purpose, and its arguments — and after that, integrating both into the chat system so requests and results flow correctly.
+Only after that check do you read the current moment with `datetime.now()`. Then `strftime` renders it, interpreting the percent codes in the format string.
+
+Test the function directly before you involve CLD at all. With no argument, you get the default layout, a date followed by a 24-hour time:
+
+```python
+get_current_datetime()
+# e.g. "2026-12-30 14:30:25"
+
+get_current_datetime("%H:%M")
+# e.g. "14:30"
+```
+
+Give the validation check a second look, because in this function an empty format is unlikely. CLD has little reason to pass an empty string.
+
+The check is there to establish the pattern while the stakes are low. In later tools, arguments come from parsing a user's words, and mistakes are more plausible.
+
+There, the same pattern — validate early, raise with a clear message — is what lets CLD notice the problem and correct itself. Habits you form on the simple tool carry over to the consequential ones.
+
+## Next Steps
+
+Creating the function is only the first step. On its own, it does nothing for CLD, because CLD doesn't know it exists.
+
+CLD can't see your Python code, your function signatures, or your docstrings. You have to describe the function in a form the API accepts.
+
+So next you'll write a JSON schema that describes the function to CLD: its name, its purpose, and its arguments. After that, you'll integrate both pieces into your chat system so requests and results flow correctly.
+
+## Downloads
+
+- **Notebooks (`notebooks.zip`)** — includes `001_tools.ipynb`, the notebook for this lesson.
 
 ## Key takeaways
 
