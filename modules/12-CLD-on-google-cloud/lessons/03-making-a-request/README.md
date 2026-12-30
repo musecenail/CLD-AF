@@ -14,21 +14,29 @@ By the end of this lesson you should be able to:
 - Structure user and assistant messages correctly.
 - Extract the generated text from the response object, and know what else the object contains.
 
-## Step 1: Install the SDK with Vertex support
+Now it's time to get hands-on. In this lesson you will use the Anthropic Python SDK to make your first request to CLD through Vertex Al.
 
-The Anthropic Python SDK ships its Google Cloud integration as an optional extra, so the install command names it explicitly. In a Jupyter notebook, the course uses the `%pip` magic; in a terminal, plain `pip` is equivalent:
+There are three steps: install the SDK, create a client, and make the call.
+
+## Installing the Anthropic Python SDK
+
+First, install the Anthropic SDK with Vertex Al support. In a Jupyter notebook, run the `%pip` magic command:
 
 ```bash
-pip install "anthropic[vertex]<1"
+%pip install "anthropic[vertex]<1"
 ```
 
-The `[vertex]` extra pulls in the Google authentication libraries the client needs to obtain access tokens from your Application Default Credentials (set up in the previous lesson). Without it, importing the Vertex client fails even though the base SDK installed fine — a confusing error the first time you meet it.
+In a terminal, plain `pip` is equivalent. Either way, the `[vertex]` part matters: it pulls in the Google authentication libraries the client needs to obtain access tokens from your Application Default Credentials, which you set up in the previous lesson.
 
-The version pin matters for this course: keep the package below version 1 and keep the course's model for the whole sequence. Newer SDK/model combinations reject some settings that later lessons teach deliberately — `temperature` and prefilled assistant messages are the examples to watch. When you move to your own projects, use current versions and check which parameters your chosen model accepts; while following the course, match its pins so every example behaves as shown.
+Skip the extra and you get a confusing failure — the base SDK installs fine, but importing the Vertex client does not.
 
-## Step 2: Create the Vertex client
+Keep this package version, and the model below, for the whole course. Newer SDK and model combinations reject some settings that later lessons teach deliberately — `temperature` and prefilled assistant messages are the examples to watch.
 
-The client class for Google Cloud is `AnthropicVertex`. It takes the two pieces of routing information Vertex needs — where your project lives and which region should serve the request:
+When you move on to your own projects, use current versions and check which parameters your chosen model accepts. While you follow the course, match its pins so every example behaves as shown.
+
+## Creating an API Client
+
+Next, import the client class built for Vertex Al and create an instance:
 
 ```python
 import os
@@ -42,33 +50,43 @@ client = AnthropicVertex(
 model = "CLD-haiku-4-5@20251001"
 ```
 
-Points to notice:
+A few things to notice in this short block:
 
 - **No credentials in code.** The client discovers Application Default Credentials from the environment, exactly as set up with `gcloud auth application-default login`. Nothing secret appears in the source file.
-- **`project_id`** must be your real Google Cloud project ID — the one where you enabled the model in Model Garden. You can read it from the console's project selector. Reading it from an environment variable, as above, keeps environment-specific values out of code you might share.
-- **`region`** selects where requests are served. The course uses `"global"`, which lets Google route to available capacity; production systems often pin a specific region for latency or data-residency reasons, in which case the model must be enabled and quota available there.
-- **Model ID format.** Vertex model IDs carry a version suffix after `@` (for example `CLD-haiku-4-5@20251001`). This differs from the bare model names used with the Anthropic API, and using the wrong format is a common first-request error. Storing the model in a variable keeps it consistent across a notebook or codebase and makes swapping models a one-line change.
+- **`project_id`** must be your real Google Cloud project ID — the one where you enabled the model in Model Garden. You can find it in the console's project selector. Reading it from an environment variable, as above, keeps environment-specific values out of code you might share; in a notebook you can also paste the ID in directly.
+- **`region`** selects where requests are served. The course uses `"global"`, which lets Google route to available capacity. Production systems often pin a specific region for latency or data-residency reasons, in which case the model must be enabled, and quota available, there.
+- **Model ID format.** Vertex model IDs carry a version suffix after `@`, as in `CLD-haiku-4-5@20251001`. That differs from the bare model names used with the Anthropic API, and using the wrong format is a common first-request error.
 
-Create the client once and reuse it; it manages authentication tokens and connection pooling for you.
+Storing the model in a variable saves you from retyping it throughout your notebooks, keeps it consistent across a codebase, and makes swapping models a one-line change.
 
-## Step 3: The `create` call and its three required parameters
+Create the client once and reuse it. It manages authentication tokens and connection pooling for you.
 
-All conversation with CLD goes through `client.messages.create`. Three parameters are required:
+## Understanding the Create Function
+
+Every conversation with CLD goes through `client.messages.create`. The call requires three parameters:
 
 - **`model`** — which CLD model should answer.
-- **`max_tokens`** — a ceiling on the length of the reply, in tokens. Treat it as a budget, not a target: CLD writes as much as the answer needs and stops naturally if that is less than the budget; it simply will not exceed it. Set it generously enough that real answers are not cut off mid-sentence, but remember it also bounds your worst-case cost and latency per call.
+- **`max_tokens`** — a ceiling on the length of the reply, in tokens.
 - **`messages`** — the conversation so far, as a list of message dictionaries.
+
+Think of `max_tokens` as a budget rather than a goal. Set it to 1000 and CLD writes as much as the answer needs, stopping naturally if that is less; it simply will not exceed the budget.
+
+So set it generously enough that real answers are not cut off mid-sentence. At the same time, remember that it bounds your worst-case cost and latency per call.
 
 Everything else you will meet in this section — system prompts, temperature, stop sequences, streaming — is an optional parameter layered on top of these three.
 
-## Messages: roles and content
+## Understanding Messages
 
-A conversation is a list of turns. Each turn is a dictionary with a `role` and `content`:
+Messages are the back-and-forth of a conversation, just as in a chat application. There are two kinds:
 
-- **`user`** messages are input from the human side — questions, instructions, documents to work on.
-- **`assistant`** messages are CLD's previous replies, included so the model can see what it already said.
+- **User messages** — content from the human side: questions, instructions, documents to work on.
+- **Assistant messages** — content CLD generated and sent back to you, included so the model can see what it already said.
 
-For a first request there is a single user turn:
+Each message is a dictionary with a `role` (`"user"` or `"assistant"`) and `content` (the actual text).
+
+## Making Your First Request
+
+For a first request there is a single user turn. Here is how you structure it:
 
 ```python
 message = client.messages.create(
@@ -83,26 +101,32 @@ message = client.messages.create(
 )
 ```
 
-The API is stateless: Vertex does not remember earlier calls. Whatever context CLD needs must be in the `messages` list you send, which is the subject of the next lesson. Note also the instruction embedded in the prompt — "Answer in one sentence" — a first taste of steering output length and shape through the prompt itself, before the dedicated control parameters arrive later in the section.
+Notice the instruction tucked into the prompt: "Answer in one sentence." That is a first taste of steering output length and shape through the prompt itself, before the dedicated control parameters arrive later in the section.
 
-## Reading the response
+Also remember that the API is stateless. Vertex does not remember earlier calls, so whatever context CLD needs must be in the `messages` list you send. That becomes the subject of the next lesson.
 
-The call returns a message object, not a plain string. It contains the generated content as a list of **content blocks**, plus metadata: the model that answered, the stop reason, and token usage. For a simple text reply, the first block holds the text:
+If this first call fails, the error usually maps cleanly onto a setup step. An import error for the Vertex client means the `[vertex]` extra is missing. A credentials error means ADC was not created. A permission or not-found error usually means the model is not enabled in the named project, the project ID is wrong, or the model ID format is off. A region error means the model is not served where you asked.
+
+Fix the layer the error points at rather than changing code at random.
+
+## Extracting the Response
+
+The call returns a message object, not a plain string. It holds the generated content as a list of **content blocks**, plus metadata: the model that answered, the stop reason, and token usage.
+
+To get just the text CLD generated, reach into the first block:
 
 ```python
 print(message.content[0].text)
 ```
 
-That `content[0].text` pattern is the one you will use constantly in the early lessons. Two habits to build now, even before they become necessary:
+That gives you clean, readable output instead of the full response object with all its technical details. You will use this `content[0].text` pattern constantly in the early lessons.
 
-1. **Check `message.stop_reason`.** If it reports that generation hit `max_tokens`, the text may be truncated and you should raise the budget or shorten the requested output. A natural finish reports differently, and the distinction is invisible if you only look at the text.
-2. **Glance at `message.usage`.** Input and output token counts are how you understand cost and how close you are to context limits. Printing them during development builds intuition fast.
+Build two habits now, even before they become necessary:
 
-Content is a list of blocks rather than a single string because replies can contain more than text — tool calls being the big example later in the course. Code that assumes `content[0]` is always text will need revisiting then; for now, it is the right simple pattern.
+1. **Check `message.stop_reason`.** If it reports that generation hit `max_tokens`, the text may be truncated, and you should raise the budget or shorten the requested output. A natural finish reports differently — and the distinction is invisible if you only look at the text.
+2. **Glance at `message.usage`.** Input and output token counts tell you what a call costs and how close you are to context limits. Printing them during development builds intuition fast.
 
-## If the first call fails
-
-The failure modes map cleanly onto the setup steps: an import error for the Vertex client means the `[vertex]` extra is missing; a credentials error means ADC was not created; a permission or not-found error usually means the model is not enabled in the named project, the project ID is wrong, or the model ID format is off; a region error means the model is not served where you asked. Fix the layer the error points at rather than changing code at random.
+Content is a list of blocks rather than a single string because replies can contain more than text — tool calls being the big example later in the course. Code that assumes `content[0]` is always text will need revisiting then. For now, it is the right simple pattern.
 
 ## Key takeaways
 

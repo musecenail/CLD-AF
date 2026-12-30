@@ -14,61 +14,74 @@ By the end of this lesson you should be able to:
 - Add a `temperature` parameter to your chat helper.
 - Set expectations correctly: temperature shifts probabilities; it guarantees neither identical nor different outputs.
 
-## Generation is sampling from probabilities
+Temperature is your dial for trading predictability against variety: steady where steadiness matters, surprising where surprise is the point.
 
-Recall from Lesson 1 that CLD builds a reply one token at a time. The three steps that matter here:
+## How CLD Generates Text
 
-1. **Tokenization** — the input is broken into tokens.
-2. **Prediction** — the model computes a probability for every plausible next token. For a prompt ending in "What do you think?", the distribution might put roughly 30% on "about", 20% on "would", 10% each on a few other continuations, and small probabilities on the long tail.
-3. **Sampling** — one token is chosen according to those probabilities, appended to the sequence, and the process repeats.
+You already know CLD writes one token at a time. Temperature only makes sense once you see the three stages behind each token:
 
-Temperature is a dial on step 3. It reshapes the distribution before sampling: it does not change what the model knows or which continuations it considers plausible, only how sharply the choice favors the most probable option.
+- **Tokenization** — your input is split into tokens.
+- **Prediction** — CLD assigns a probability to each candidate for the next token.
+- **Sampling** — one candidate is picked, added to the sequence, and the cycle starts again.
 
-## What the dial does
+Suppose your prompt ends with "What do you think?" The next-token odds might look like this: "about" at 30%, "would" at 20%, "of", "is", and "when" at 10% each, with smaller chances trailing off behind them.
 
-Temperature is a decimal between 0 and 1 for CLD.
+CLD samples from that distribution, appends the winner, and predicts again. Repeat that loop a few hundred times and you have a reply.
 
-- **Near 0**, the distribution sharpens until the top token wins almost every time. Output becomes highly predictable and repeatable: run the same prompt again and you get the same or nearly the same wording.
-- **Near 1**, probability mass spreads more evenly across the plausible tokens. Lower-probability continuations get picked more often, so phrasing and even ideas vary more from run to run — the output feels more creative, and also less controlled.
+Temperature intervenes at the sampling stage. It does not change what CLD knows, and it does not change which continuations are on the table. It changes how sharply the draw favors the front-runner.
 
-Neither extreme is "better." They are different tools, and mismatching them to the task is the error: a data-extraction job at temperature 1 will eventually return a creatively rephrased field your parser cannot read, while a brainstorming feature at temperature 0 will hand every user the same first idea.
+## What Temperature Does
 
-## Choosing a setting by task
+For CLD, temperature is a decimal from 0 to 1. Think of it as reshaping the probability bars before each draw.
 
-The lesson's ranges are a good starting heuristic:
+Push it toward 0 and the bars steepen. The leading token takes nearly all the probability, so CLD picks it almost every time. Run the same prompt twice and you should expect the same, or very nearly the same, wording back.
 
-**Low (0.0–0.3) — consistency first**
+Push it toward 1 and the bars flatten. Candidates further down the list get picked far more often, so phrasing — and sometimes the underlying idea — shifts from run to run. The output feels more inventive, and also harder to control.
 
-- Factual question answering
+Neither end is simply better. The mistake is a mismatch: run a data-extraction job at 1.0 and sooner or later a field comes back rephrased in a way your parser cannot read; run a brainstorming feature at 0 and every user gets the same first idea.
+
+## Temperature Ranges and Use Cases
+
+Use these bands as your starting point, then tune from there.
+
+### Low Temperature (0.0 - 0.3)
+
+Reach for this range when consistency comes first:
+
+- Factual responses
 - Coding assistance
-- Data extraction and classification
+- Data extraction
 - Content moderation
 
-Anywhere a downstream system consumes the output, or a human expects the same answer to the same question, stay low.
+If another system will consume the output, or a person expects the same question to get the same answer, stay down here. Classification work belongs in this band too.
 
-**Medium (0.4–0.7) — balanced**
+### Medium Temperature (0.4 - 0.7)
+
+Choose the middle when you want natural variation without losing the thread:
 
 - Summarization
 - Educational content
-- Problem-solving and explanation
-- Creative writing that still has constraints (tone, format, length)
+- Problem-solving
+- Creative writing with constraints
 
-Some variation keeps prose natural; the task still anchors the content.
+Some movement keeps prose from sounding canned, while the task itself still anchors what CLD says. Explanations and tightly briefed creative work usually sit comfortably here.
 
-**High (0.8–1.0) — variety first**
+### High Temperature (0.8 - 1.0)
 
-- Brainstorming and ideation
-- Open-ended creative writing
-- Marketing copy variants
-- Jokes and other deliberately divergent generation
+Go high when variety is the deliverable:
 
-Here, getting ten different answers is the point, and an occasional odd one is an acceptable cost.
+- Brainstorming
+- Creative writing
+- Marketing content
+- Joke generation
 
-Treat these as starting points to tune with evaluation (Section 2 of this course is about measuring exactly that), not as universal constants. The right value depends on your prompt, your model, and what failure looks like for your users.
+Here, ten different answers are exactly what you asked for, and an occasional odd one is a fair price.
 
-## Adding temperature to the chat helper
+Treat the bands as heuristics, not constants. The right value depends on your prompt, your model, and what a bad output costs your users — which is why the evaluation section later in this course matters: it lets you measure the effect instead of guessing.
 
-Extend the helper from the system-prompts lesson with a `temperature` argument. The course defaults it to 1.0, which matches the API's own default behavior when the parameter is omitted:
+## Implementing Temperature in Code
+
+Adding the parameter to your chat helper takes two small changes: a new argument, and one more entry in the params dictionary you pass to the Vertex Al client.
 
 ```python
 def send(history: list, system: str | None = None,
@@ -86,11 +99,13 @@ def send(history: list, system: str | None = None,
     return reply.content[0].text
 ```
 
-One caution carried over from Lesson 3: the course pins an older SDK and model partly because newer combinations reject `temperature`. When you use current models in your own work, check whether the parameter is accepted before designing around it — sampling controls are one of the areas where model generations differ.
+Defaulting to 1.0 keeps your helper aligned with the API's own behavior when you omit the parameter, so existing calls keep working unchanged.
 
-## Seeing the effect
+One caution from earlier in the course: it pins an older SDK and model partly because some newer combinations reject `temperature` outright. Before you design around this parameter with a current model, confirm that model accepts it — sampling controls are one of the places where model generations genuinely differ.
 
-A movie-idea prompt makes the contrast visible:
+## Testing Temperature Effects
+
+A one-sentence movie idea shows the contrast quickly. Run the same prompt a couple of times at each extreme:
 
 ```python
 history = []
@@ -100,22 +115,23 @@ for temp in (0.0, 0.0, 1.0, 1.0):
     print(temp, "->", send(history, temperature=temp))
 ```
 
-At 0.0 you will typically see the same concept recur — something like a time-traveling archaeologist protecting ancient artifacts — because the highest-probability path is taken every time. At 1.0 the concepts diverge: different genres, premises, and phrasings across runs.
+At 0.0, expect the same concept to recur — something in the family of a time-traveling archaeologist guarding ancient artifacts — because CLD keeps following the highest-probability path. At 1.0, expect the premises, genres, and phrasings to pull apart across runs.
 
-## Expectations and limits
+## Key Takeaways
 
-- **Temperature changes probabilities, not guarantees.** High temperature can still produce similar outputs twice, especially when one continuation dominates. Low temperature is *nearly* deterministic, not a contractual promise of byte-identical replies.
-- **It does not add knowledge or correctness.** A factual error at low temperature is just a consistently repeated factual error. Accuracy comes from the prompt, the context you provide, and evaluation — temperature only governs variability.
-- **It interacts with prompt design.** A tightly specified prompt (exact format, few-shot examples) constrains output even at higher temperatures; a vague prompt varies wildly even at moderate ones. Tune both together.
-- **For extraction and classification, low temperature plus structured output** (Lesson 9) is the reliable combination; either one alone leaves a failure mode open.
+Keep one caveat in front of you: temperature moves probabilities, it makes no promises. Even at 1.0, CLD can hand you similar replies twice in a row, especially when one continuation dominates. And near 0 you get *nearly* deterministic behavior, not a contractual guarantee of byte-identical text.
 
-## Key takeaways
+It also adds neither knowledge nor correctness. A wrong fact at low temperature is just a wrong fact delivered consistently. Accuracy comes from your prompt, the context you supply, and evaluation; temperature only governs variability.
 
-- Generation = predict a distribution over next tokens, then sample; temperature reshapes that distribution.
-- Near 0: predictable, repeatable. Near 1: varied, creative, less controlled.
-- Low for factual/extraction/code/moderation, medium for summarization and teaching, high for brainstorming and creative work.
-- Add `temperature` to your helper with a sensible default, and verify your model accepts it.
-- Temperature governs variability only — it never guarantees sameness, difference, or correctness.
+Watch how it interacts with your prompt, too. A tightly specified prompt — exact format, good examples — stays constrained even at higher settings, while a vague one wanders at moderate settings. Tune the two together.
+
+For extraction and classification, pair a low temperature with the structured-output technique from Lesson 9. Either one alone leaves a failure mode open; together they are reliable.
+
+- Generation means predicting a distribution over next tokens, then sampling; temperature reshapes that distribution.
+- Near 0: predictable and repeatable. Near 1: varied, creative, less controlled.
+- Go low for factual work, extraction, code, and moderation; medium for summaries and teaching; high for brainstorming and creative work.
+- Add `temperature` to your helper with a sensible default, and check your model accepts it.
+- Temperature governs variability only — never sameness, difference, or correctness.
 
 ---
 

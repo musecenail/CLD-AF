@@ -14,17 +14,21 @@ By the end of this lesson you should be able to:
 - Extract clean JSON from the generation call using the prefill-plus-stop-sequence bracket.
 - Save the dataset to a file so evaluation runs are repeatable and comparable.
 
-## The running example: an AWS code assistant
+You build a custom evaluation workflow in two moves: first you write the prompt, then you create test data that shows how it performs. Here, your prompt helps users produce AWS-specific code.
 
-This section builds a real evaluation around a concrete prompt. The product idea: a helper that writes AWS-specific artifacts for users. It must produce three kinds of output —
+## Setting Up the Goal
 
-- **Python code** (for example, a function that parses an ARN),
-- **JSON configuration** (for example, a Lambda function configuration),
-- **regular expressions** (for example, validating an S3 bucket name),
+Your prompt needs to handle three kinds of AWS output:
 
-—and the key requirement is that the output be **clean**: just the code, JSON, or regex, with no explanations, headers, or footers. That requirement is what makes the prompt evaluable: format compliance is checkable, and it is exactly the kind of thing that breaks silently in production.
+- Python code, such as a function that parses an ARN
+- JSON configuration files, such as a Lambda function setup
+- Regular expressions, such as one that checks an S3 bucket name
 
-The baseline prompt (v1) is intentionally naive:
+Your key requirement is clean output. When a user asks for help, you return only the code, JSON, or regex — no explanations, headers, or footers around it.
+
+That requirement is what makes the prompt evaluable. Format compliance is checkable, and it is exactly the kind of thing that breaks silently in production.
+
+Here is your starting template, Prompt v1. You keep it deliberately naive:
 
 ```python
 def build_prompt(task: str) -> str:
@@ -34,11 +38,11 @@ def build_prompt(task: str) -> str:
 """
 ```
 
-It says nothing about format, so CLD will happily wrap answers in prose. The evaluation exists to measure that failure and drive the prompt improvements that fix it.
+You say nothing about format, so CLD will happily wrap answers in prose. Your evaluation exists to measure that failure and drive the prompt improvements that fix it.
 
-## Dataset shape follows the template
+## Creating an Evaluation Dataset
 
-An evaluation dataset is a list of records, one per test case, whose fields fill the prompt template's slots. This template has one slot, `task`, so each record is an object with a `task` property:
+Your dataset holds the inputs you feed into the prompt. Each record fills the template's slots, and this template has one slot, `task`, so each record is an object with a `task` property:
 
 ```json
 [
@@ -48,20 +52,20 @@ An evaluation dataset is a list of records, one per test case, whose fields fill
 ]
 ```
 
-Designing the record shape first matters: the runner (next lesson) will merge records into the template mechanically, and the grader will read the same fields. If a future prompt version needs more inputs — say, a difficulty level or an expected format field — the dataset schema grows with it.
+You design the record shape first for a reason. Your runner will merge records into the template mechanically, and your grader will read the same fields. If a later prompt version needs more inputs — a difficulty level, an expected format — your schema grows with it.
 
-## Manual vs. generated datasets
+You can build the dataset two ways:
 
-Two ways to obtain records:
+- **Assemble it manually.** You get the highest fidelity: real user requests, known edge cases, cases drawn from past failures. But you scale slowly, and you only cover what you think to include.
+- **Generate it with CLD.** You move fast and cover a lot of ground by asking the model to invent tasks to your specification. The risk is that generated cases reflect the model's picture of your domain, which may miss how real users actually phrase things.
 
-- **Assemble manually.** Highest fidelity: real user requests, known edge cases, cases derived from past failures. Slow to scale, and limited by what you think to include.
-- **Generate with CLD.** Fast and broad: ask the model to invent tasks matching your specification. The risk is that generated cases reflect the model's idea of your domain, which may miss how real users actually phrase things.
+In practice, you treat generated data as a strong starting point and mix in real and hand-written cases as they arrive. Every production failure becomes a permanent regression case.
 
-In practice, generated datasets are an excellent starting point and a good way to bulk up coverage; real and hand-written cases should be mixed in as they become available, especially every production failure, which becomes a permanent regression case. For generation itself, a faster, cheaper model such as Haiku is the sensible choice — you are producing test inputs, not production output, and you may generate many.
+For generation itself, you pick a faster, cheaper model such as Haiku. You are producing test inputs, not production output, and you may generate many.
 
-## The generation prompt
+## Generating Test Data with Code
 
-Generating a usable dataset is itself a prompting task. The generation prompt must specify: what the dataset is for, the exact output shape, an example of that shape, scope constraints, and how many records to produce. In original wording, the structure is:
+Now you write a function that asks CLD for test cases. Your generation prompt needs five things: what the dataset is for, the exact output shape, an example of that shape, scope constraints, and a count.
 
 ```python
 GENERATION_PROMPT = """
@@ -87,13 +91,15 @@ Generate 3 objects.
 """
 ```
 
-Every element earns its place. The purpose statement orients the model; the example output pins the schema far more reliably than prose alone; the constraints keep cases small enough to grade and realistic for the product; the count controls dataset size. The scope constraints deserve emphasis: without "single function / single object / single regex," generated tasks balloon into multi-file projects whose outputs are hard to grade and unrepresentative of the feature.
+Every element earns its place. Your purpose statement orients the model. Your example output pins the schema far more reliably than prose alone. Your constraints keep cases small enough to grade and realistic for the product. Your count controls dataset size.
 
-Note the count: the lesson generates 3 records to learn the mechanics cheaply. For a score you intend to trust, generate more — dozens at minimum — and expect to spend a little time reviewing what came back.
+Pay special attention to the scope constraints. Without "single function / single object / single regex," your generated tasks balloon into multi-file projects whose outputs are hard to grade and unrepresentative of the feature.
 
-## Extracting clean JSON from the generation call
+Note the count. You generate 3 records here to learn the mechanics cheaply. For a score you intend to trust, you generate more — dozens at minimum — and you budget a little time to review what came back.
 
-The generation call uses the bracket technique from Lesson 9: prefill the opening JSON fence, stop at the closing fence, parse the result.
+## Implementing the Generation Logic
+
+You need clean JSON back, so you reuse the bracket technique from Lesson 9: prefill the opening JSON fence, stop at the closing fence, then parse.
 
 ```python
 import json
@@ -107,13 +113,17 @@ def generate_dataset(count: int = 3) -> list[dict]:
     return json.loads(text.strip())
 ```
 
-This is the structured-data pattern applied to your own tooling: the dataset generator is just another CLD call whose output must be machine-readable. Parsing with `json.loads` validates the shape immediately; if generation occasionally produces malformed JSON, the failure is loud and local, and you can retry.
+This is the structured-data pattern applied to your own tooling. Your dataset generator is just another CLD call on Vertex whose output must be machine-readable.
 
-Typical output looks like the three example tasks above — an ARN-parsing function, a Lambda configuration, an S3 bucket-name regex with its constraints spelled out. Read generated cases before trusting them: discard duplicates, fix tasks that are ambiguous or out of scope, and check the mix across your output types. A dataset skewed entirely to Python tasks would leave JSON and regex behavior unmeasured.
+Parsing with `json.loads` validates the shape immediately. If generation occasionally produces malformed JSON, the failure is loud and local, and you can retry.
 
-## Saving the dataset
+## Testing and Saving the Dataset
 
-Persist the dataset to a file rather than regenerating it per run:
+When you run the function, you should get realistic cases back: an ARN-parsing function, a Lambda configuration, an S3 bucket-name regex with its constraints spelled out.
+
+You read generated cases before you trust them. Discard duplicates, fix tasks that are ambiguous or out of scope, and check the mix across your output types. A dataset skewed entirely to Python tasks leaves your JSON and regex behavior unmeasured.
+
+Then you save the dataset instead of regenerating it on every run:
 
 ```python
 dataset = generate_dataset()
@@ -122,7 +132,9 @@ with open("dataset.json", "w") as f:
     json.dump(dataset, f, indent=2)
 ```
 
-A saved, versioned dataset is what makes scores comparable across prompt versions: same inputs, same grader, only the prompt changes. Regenerating fresh cases each run would confound prompt improvements with dataset differences. Treat `dataset.json` as test infrastructure — commit it, review changes to it, and grow it deliberately as you learn where the prompt fails.
+A saved, versioned dataset makes your scores comparable across prompt versions: same inputs, same grader, only the prompt changes. If you regenerate fresh cases each run, you confound prompt improvements with dataset differences.
+
+Treat `dataset.json` as test infrastructure. Commit it, review changes to it, and grow it deliberately as you learn where the prompt fails. Your test cases are now ready for the next steps of the workflow.
 
 ## Key takeaways
 

@@ -14,91 +14,112 @@ By the end of this lesson you should be able to:
 - Predict what goes wrong when history is omitted, truncated carelessly, or formatted with the wrong roles.
 - Reason about the cost and context implications of resending a growing history.
 
-## The core fact: CLD remembers nothing between calls
+Here is a concept you need to get comfortable with early: **CLD does not store your conversation history.** Each request you make stands on its own, with no memory of any earlier exchange.
 
-The API has no session and no memory. Each request is processed in isolation: CLD sees exactly the `messages` list in that request and nothing from any earlier request. The chat products built on CLD feel conversational because the application around the model stores the transcript and replays it — the model itself is not holding state for you.
+So if you want a multi-turn conversation — one where CLD remembers what came before — you have to manage that state yourself, in your own code.
 
-The failure mode is easy to picture. Ask "What is quantum computing? Answer in one sentence" and you get a good definition. Then, in a second independent request, ask "Write another sentence." CLD has no idea another sentence about *what* — there is no earlier sentence in the request — so it produces a sentence about something arbitrary. Nothing is broken; the context simply was never sent.
+## The Problem with Stateless Conversations
 
-## The pattern: you own the transcript
+Say you ask CLD "What is quantum computing?" and get a good answer. Then, in a second request, you follow up with "Write another sentence."
 
-A multi-turn conversation is therefore a data-management pattern in your code:
+CLD has no idea what you are referring to. There is no earlier sentence in that request, so it writes a sentence about something arbitrary instead.
 
-1. Keep a list, `messages`, holding every turn so far.
-2. Append the new user turn.
-3. Send the **entire list** with the request.
-4. Append CLD's reply to the list as an `assistant` turn.
+Nothing is broken. The context simply was never sent. The chat products built on CLD feel conversational because the application around the model stores the transcript and replays it — the model itself is not holding state for you.
+
+## How Multi-Turn Conversations Work
+
+To keep the context, you do two things:
+
+- Maintain a list of all messages in your code.
+- Send the complete message history with every request.
+
+Here is the flow that works:
+
+1. Send your initial user message to CLD.
+2. Take CLD's response and add it to your message list as an assistant message.
+3. Add your follow-up question as another user message.
+4. Send the entire conversation history to CLD.
 5. Repeat from step 2 for the next user input.
 
-Roles must alternate sensibly and be labeled correctly: human input as `user`, CLD's earlier output as `assistant`. The labels are not decoration — they are how the model distinguishes instructions it should follow from text it previously produced, and mislabeling a turn (for example, inserting CLD's reply as a user message) degrades behavior in subtle ways.
+Roles must alternate sensibly and be labeled correctly: human input as `user`, CLD's earlier output as `assistant`. The labels are not decoration. They are how the model distinguishes instructions it should follow from text it previously produced, and mislabeling a turn — inserting CLD's reply as a user message, say — degrades behavior in subtle ways.
 
-## Helper functions
+## Building Helper Functions
 
-Because you will do this constantly, the lesson wraps the pattern in three small helpers. Written here in the same spirit:
+You will do this constantly, so wrap the pattern in three small helpers:
 
 ```python
-def add_user_turn(history: list, text: str) -> None:
-    history.append({"role": "user", "content": text})
+def add_user_message(messages, text):
+    messages.append({"role": "user", "content": text})
 
 
-def add_assistant_turn(history: list, text: str) -> None:
-    history.append({"role": "assistant", "content": text})
+def add_assistant_message(messages, text):
+    messages.append({"role": "assistant", "content": text})
 
 
-def send(history: list) -> str:
-    reply = client.messages.create(
+def chat(messages):
+    message = client.messages.create(
         model=model,
         max_tokens=1000,
-        messages=history,
+        messages=messages,
     )
-    return reply.content[0].text
+    return message.content[0].text
 ```
 
-Keeping the append logic in named functions prevents the two most common slips: forgetting to record CLD's reply, and recording it under the wrong role. In a real application these helpers usually grow into a small conversation class or a database-backed transcript store, but the shape stays the same.
+Keeping the append logic in named functions prevents the two most common slips: forgetting to record CLD's reply, and recording it under the wrong role.
 
-## Putting it together
+In a real application these helpers usually grow into a small conversation class or a database-backed transcript store. The shape stays the same.
+
+## Putting It All Together
+
+Now use the helpers to hold a short conversation:
 
 ```python
-history = []
+# Start with an empty message list
+messages = []
 
-add_user_turn(history, "Define quantum computing in one sentence.")
-first = send(history)
-add_assistant_turn(history, first)
+# Add the initial user question
+add_user_message(messages, "Define quantum computing in one sentence.")
 
-add_user_turn(history, "Write another sentence.")
-second = send(history)
-add_assistant_turn(history, second)
+# Get CLD's response and record it in the history
+answer = chat(messages)
+add_assistant_message(messages, answer)
 
-print(first)
-print(second)
+# Add a follow-up question
+add_user_message(messages, "Write another sentence.")
+
+# Send the full history, so the follow-up has context
+final_answer = chat(messages)
+add_assistant_message(messages, final_answer)
+
+print(answer)
+print(final_answer)
 ```
 
-On the second call, the request contains all three turns: the original question, CLD's definition, and the follow-up. "Write another sentence" now has a referent, and CLD continues the definition instead of guessing. That is the whole mechanism — there is no hidden conversation ID or server-side session to configure.
+On the second call, the request contains all three turns: the original question, CLD's definition, and the follow-up. "Write another sentence" now has a referent, so CLD continues the definition instead of guessing.
 
-## Consequences worth internalizing
+That is the whole mechanism. There is no hidden conversation ID or server-side session to configure.
 
-**Cost grows with history.** Every request re-sends (and re-bills as input tokens) the full transcript. A long conversation costs more per turn than a short one, and very long histories eventually approach the model's context window. Production chat systems manage this with truncation, summarization of older turns, or prompt caching — topics later in the course — but the baseline fact to remember is that history is not free.
+A few consequences are worth internalizing now, because they shape every chat application you build on this API.
 
-**You control what CLD "remembers."** Because the transcript is your data structure, you can edit it: drop irrelevant turns, inject a summary, or seed the conversation with example exchanges. That control is a feature. It also means bugs in your transcript management present as model confusion, so when CLD seems to forget or contradict itself, inspect the exact `messages` list you sent before blaming the model.
+**Cost grows with history.** Every request re-sends — and re-bills as input tokens — the full transcript. A long conversation costs more per turn than a short one, and very long histories eventually approach the model's context window. Production chat systems manage this with truncation, summarization of older turns, or prompt caching, all topics later in the course. The baseline fact to remember is that history is not free.
 
-**Persistence is your job too.** If the conversation must survive a page reload or a server restart, your application stores the transcript (database, cache, client state) and reloads it into the list. Vertex will not reconstruct it for you.
+**You control what CLD "remembers."** Because the transcript is your data structure, you can edit it: drop irrelevant turns, inject a summary, or seed the conversation with example exchanges. That control is a feature. It also means bugs in your transcript management show up as model confusion, so when CLD seems to forget or contradict itself, inspect the exact `messages` list you sent before blaming the model.
 
-**Content can be richer than strings.** In these early lessons `content` is plain text. Later, turns can carry structured content blocks — images, documents, tool results. The append-and-resend pattern does not change; only the payload per turn gets richer. When that happens, store the full content blocks of CLD's replies rather than only the extracted text, so nothing is lost from the transcript.
+**Persistence is your job too.** If the conversation must survive a page reload or a server restart, your application stores the transcript — in a database, a cache, or client state — and reloads it into the list. Vertex will not reconstruct it for you.
 
-## Common mistakes
+**Content can be richer than strings.** In these early lessons `content` is plain text. Later, turns can carry structured content blocks: images, documents, tool results. The append-and-resend pattern does not change; only the payload per turn gets richer. When that happens, store the full content blocks of CLD's replies rather than only the extracted text, so nothing is lost from the transcript.
 
-- **Sending only the latest user message.** Produces the "another sentence about what?" failure.
-- **Forgetting to append the assistant reply.** CLD then cannot see its own previous answer and may repeat or contradict it.
-- **Swapping roles.** Treating CLD's output as user input, or user input as assistant output, corrupts the conversation structure.
-- **Mutating a shared list across users.** In a server, each conversation needs its own history; a module-level list shared between requests leaks one user's context into another's.
+Watch for the common mistakes, too. Sending only the latest user message produces the "another sentence about what?" failure. Forgetting to append the assistant reply leaves CLD unable to see its own previous answer, so it may repeat or contradict it. Swapping roles corrupts the conversation structure. And in a server, each conversation needs its own history — a module-level list shared between requests leaks one user's context into another's.
 
-## Key takeaways
+## Key Takeaways
 
 - The API is stateless: no memory, no sessions, each request independent.
 - Your application stores the transcript and sends the complete history every time.
 - Append user turns before the call and assistant turns after it, with correct roles.
 - Resending history costs input tokens and context space — plan for growth in long conversations.
 - When behavior looks like forgetfulness, debug the `messages` list first.
+
+These helpers will be essential throughout your work with CLD. They are what turn isolated question-and-answer exchanges into applications that feel like natural conversations.
 
 ---
 

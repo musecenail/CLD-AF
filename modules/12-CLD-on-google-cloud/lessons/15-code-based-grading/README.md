@@ -14,19 +14,23 @@ By the end of this lesson you should be able to:
 - Improve the prompt itself — explicit format instructions plus a generic code-fence prefill — and measure the effect.
 - Combine model and code scores into a single metric with deliberate weighting.
 
-## Why code grading
+When you evaluate Al-generated code, checking that a response makes sense is not enough. You also verify that the code has valid syntax and follows the correct format. That is where code-based grading comes in.
 
-A model grader can judge whether a solution addresses the task, but it is the wrong tool for questions with exact answers. Does this JSON parse? Is this Python syntactically valid? Does this regex compile? Code answers those perfectly, instantly, and for free — no API call, no inconsistency. For a code-generation prompt, the criteria from Lesson 14 split cleanly:
+## How Code Grading Works
 
-- **Format** — only the requested artifact, no explanation: code-checkable, because wrapped or fenced output fails parsing.
-- **Valid syntax** — the artifact parses as its language: code-checkable by definition.
-- **Task following** — the artifact does what was asked, accurately: judgment, handled by the model grader.
+Your criteria from Lesson 14 split cleanly between the two graders:
 
-Together the two graders cover the full definition of a good output: technically valid *and* actually responsive to the task. Either alone leaves a hole — syntactically perfect code that solves the wrong problem, or a correct solution buried in prose your parser rejects.
+- **Format** — only the requested artifact (Python, JSON, or regex), no explanation. Code-checkable, because wrapped or fenced output fails parsing.
+- **Valid Syntax** — the artifact parses as its language. Code-checkable by definition.
+- **Task Following** — the artifact does what was asked, accurately. This needs judgment, so your model grader handles it.
 
-## Syntax validators
+A model grader can judge whether a solution addresses the task, but it is the wrong tool for questions with exact answers. Does this JSON parse? Is this Python syntactically valid? Does this regex compile? Code answers those perfectly, instantly, and for free — no API call, no inconsistency.
 
-Each validator attempts to parse the output as its format and returns 10 on success, 0 on failure — binary, because syntax is binary:
+Together, your two graders cover the full definition of a good output: technically valid *and* actually responsive to the task. Either alone leaves a hole — syntactically perfect code that solves the wrong problem, or a correct solution buried in prose your parser rejects.
+
+## Syntax Validation Functions
+
+You write three helpers, one per format. Each tries to parse the output and returns 10 on success, 0 on failure — binary, because syntax is binary:
 
 ```python
 import ast
@@ -55,15 +59,15 @@ def validate_regex(text: str) -> int:
         return 0
 ```
 
-Notes on the choices:
+Three choices in this code deserve your attention:
 
-- **`ast.parse` rather than `exec`.** Parsing checks syntax without running the code. Never execute model-generated code in your evaluation harness just to validate it; parsing gives the syntax signal with none of the risk. (Actually running generated code against test inputs is a stronger grader still, but it belongs in a sandbox, deliberately.)
-- **Strip before parsing.** Leading/trailing whitespace and newlines are normal generation artifacts, not format failures. Anything beyond whitespace — fences, explanations — *should* fail, because clean output is the requirement being measured.
-- **Binary scoring is honest here.** Partial credit for "almost valid JSON" would reward output your downstream parser still rejects. If you want gradient, add separate checks (for example, required keys present) as their own scored criteria rather than softening the parse check.
+- **You parse with `ast.parse`, not `exec`.** Parsing checks syntax without running the code. Never execute model-generated code in your evaluation harness just to validate it; parsing gives you the syntax signal with none of the risk. Actually running generated code against test inputs is a stronger grader still, but it belongs in a sandbox, deliberately.
+- **You strip before parsing.** Leading and trailing whitespace and newlines are normal generation artifacts, not format failures. Anything beyond whitespace — fences, explanations — *should* fail, because clean output is the requirement you are measuring.
+- **Binary scoring is honest here.** Partial credit for "almost valid JSON" rewards output your downstream parser still rejects. If you want gradient, add separate checks, such as required keys present, as their own scored criteria rather than softening the parse check.
 
-## The dataset needs a format field
+## Dataset Format Requirements
 
-The grader must know which validator applies to each case, so test cases gain an expected-format field alongside the task:
+Your grader must know which validator applies to each case, so your test cases gain an expected-format field alongside the task:
 
 ```json
 {
@@ -72,28 +76,20 @@ The grader must know which validator applies to each case, so test cases gain an
 }
 ```
 
-Update the dataset generation prompt from Lesson 12 to emit this field — add it to the example output structure and instruct that format is one of `python`, `json`, or `regex` — then regenerate or annotate the dataset. This is a general pattern: whenever grading depends on a property of the case, that property belongs in the dataset schema, recorded at creation time rather than inferred later.
+You update the dataset generation prompt from Lesson 12 to emit this field: add it to the example output structure and instruct that format is one of `python`, `json`, or `regex`. Then you regenerate or annotate the dataset.
 
-## Dispatching to the right validator
+This is a general pattern. Whenever grading depends on a property of the case, that property belongs in your dataset schema, recorded at creation time rather than inferred later.
 
-```python
-def grade_syntax(output: str, test_case: dict) -> int:
-    fmt = test_case["format"]
-    if fmt == "json":
-        return validate_json(output)
-    if fmt == "python":
-        return validate_python(output)
-    return validate_regex(output)
+## Improving Prompt Clarity
+
+With both graders in place, your prompt changes become experiments. Your baseline prompt said nothing about format, so your first revision states the requirement explicitly:
+
+```
+- Respond only with Python, JSON, or a plain regex.
+- Do not add comments, commentary, or explanation.
 ```
 
-## Improving the prompt, now that you can measure it
-
-With both graders in place, prompt changes become experiments. The baseline prompt said nothing about format; the first revision states the requirement explicitly and adds the bracket from Lesson 9. The instructions, in essence:
-
-- Respond only with Python, JSON, or a plain regex, as the task requires.
-- Add no comments, commentary, or explanation.
-
-And in `run_prompt`, prefill a generic code fence and stop at the closing fence:
+You also add the bracket from Lesson 9. In `run_prompt`, you prefill a generic code fence and stop at the closing fence:
 
 ```python
 def run_prompt(test_case: dict) -> str:
@@ -110,11 +106,23 @@ def run_prompt(test_case: dict) -> str:
     return send(history, temperature=0.0, stop_sequences=["```"])
 ```
 
-The generic fence label is a neat detail: the expected format varies per case, and prefilling a specific language tag would bias generation toward that format. A neutral opener commits CLD to "code block contents only" without prejudging which language — the prompt and task determine that. The stop sequence then strips the closing fence, delivering exactly the artifact.
+The generic fence label is a neat detail. Your expected format varies per case, and prefilling a specific language tag would bias generation toward that format. A neutral opener commits CLD to "code block contents only" without prejudging which language — your prompt and task determine that. Your stop sequence then strips the closing fence, delivering exactly the artifact.
 
-## Combining the scores
+## Combining Scores
 
-Merge the two graders in `run_test_case`. The lesson's approach is a simple average:
+First, you pick the validator that matches each test case:
+
+```python
+def grade_syntax(output: str, test_case: dict) -> int:
+    fmt = test_case["format"]
+    if fmt == "json":
+        return validate_json(output)
+    if fmt == "python":
+        return validate_python(output)
+    return validate_regex(output)
+```
+
+Then you merge the model and code scores in `run_test_case`. A simple approach is to average them:
 
 ```python
 def run_test_case(test_case: dict) -> dict:
@@ -135,11 +143,17 @@ def run_test_case(test_case: dict) -> dict:
     }
 ```
 
-Equal weighting says content quality and technical validity matter equally. Adjust to your product: if unparseable output is a hard failure downstream, weight syntax more heavily, or treat syntax 0 as an overall 0 regardless of the model score. Whatever you choose, keep the component scores in the result record — the combined average drives iteration, but the components tell you *which* problem you have. A rising average driven by syntax while task following stagnates is a different situation from the reverse, and only the components reveal it.
+Equal weighting says content quality and technical validity matter equally. Adjust it to your product: if unparseable output is a hard failure downstream, weight syntax more heavily, or treat syntax 0 as an overall 0 regardless of the model score.
 
-## Reading the baseline
+Whatever you choose, keep the component scores in the result record. The combined average drives iteration, but the components tell you *which* problem you have. A rising average driven by syntax while task following stagnates is a different situation from the reverse, and only the components reveal it.
 
-Run the full evaluation and record the average. The absolute number is neither good nor bad in itself; it is a baseline whose only job is to be beaten. What matters is the loop it enables: revise the prompt (the prompt-engineering section supplies the techniques), re-run the identical dataset, and keep changes that move the score. That quantitative loop, replacing subjective impressions of whether a prompt "feels better," is the section's whole point — and it is now fully assembled: dataset, runner, model grader, code grader, combined score.
+## Testing Your Implementation
+
+Now you run the full evaluation and record the average. The absolute number is neither good nor bad in itself; it is a baseline whose only job is to be beaten.
+
+What matters is the loop it enables: revise the prompt, re-run the identical dataset, and keep changes that move the score. The prompt-engineering section supplies the techniques.
+
+That quantitative loop replaces subjective impressions of whether a prompt "feels better," and it is now fully assembled: dataset, runner, model grader, code grader, combined score.
 
 ## Key takeaways
 

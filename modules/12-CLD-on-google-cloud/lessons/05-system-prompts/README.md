@@ -14,37 +14,46 @@ By the end of this lesson you should be able to:
 - Refactor a chat helper so the system prompt is optional, handling the fact that the API rejects `system=None`.
 - Judge when behavior belongs in the system prompt versus in individual user turns.
 
-## The problem: generic answers
+System prompts give you a powerful lever over how CLD responds to user input. Instead of accepting generic answers, you can shape CLD's tone, style, and approach to fit the application you are building.
 
-Out of the box, CLD answers helpfully and generically. That is wrong for many products. Consider a math tutor for students. A student asks how to solve `5x + 2 = 3` for x. A generic assistant immediately produces the full worked solution. That is accurate and useless pedagogically: the student learns to copy, not to solve.
+## Why System Prompts Matter
 
-A real tutor behaves differently:
+Consider a math tutor chatbot. A student asks, "How do I solve 5x + 2 = 3 for x?"
 
-- Offers a hint before a solution.
-- Walks the student through the reasoning one step at a time, asking questions.
-- Demonstrates the method on a similar problem rather than completing the assigned one.
+Out of the box, CLD answers helpfully and generically: it produces the full worked solution right away. That is accurate, and pedagogically useless. The student learns to copy, not to solve.
 
-And there are behaviors you explicitly do not want: handing over the final answer on the first turn, or telling the student to just use a calculator. Encoding that personality and those rules is the job of the **system prompt**.
+You want CLD to behave like a real tutor instead. A good math tutor should:
 
-## What a system prompt is
+- Offer a hint before a solution.
+- Walk the student through the reasoning one step at a time, asking questions.
+- Demonstrate the method on a similar problem rather than completing the assigned one.
 
-A system prompt is a separate instruction string passed alongside the conversation. It is not a user message and does not appear in the `messages` list; it frames how CLD should approach every turn. Three effects follow:
+And there are behaviors you explicitly do not want:
 
-- **Guidance:** it tells CLD how to respond — role, tone, format, constraints.
-- **Role adoption:** CLD responds the way someone in the specified role plausibly would. "You are a patient math tutor" changes vocabulary, pacing, and what counts as a good reply.
-- **Task focus:** standing instructions keep CLD on the application's purpose across a long conversation, instead of drifting with each user turn.
+- Handing over the final answer on the first turn.
+- Telling the student to just use a calculator.
 
-Because the system prompt is sent with every request (remember, the API is stateless), it acts as durable configuration for the application rather than a one-off instruction the user happened to type. Users generally do not see it, and your server controls it — which also makes it the right place for rules users should not be able to casually override by phrasing their message differently.
+Encoding that personality and those rules is the job of the **system prompt**.
 
-## Using the `system` parameter
+## How System Prompts Work
 
-Pass the prompt as a plain string in the `system` argument:
+A system prompt is a separate instruction string you pass alongside the conversation. It is not a user message and does not appear in the `messages` list; it frames how CLD should approach every turn.
+
+The key benefits:
+
+- **Guidance** — it tells CLD how to respond: role, tone, format, constraints.
+- **Role adoption** — CLD responds the way someone in the specified role plausibly would. "You are a patient math tutor" changes vocabulary, pacing, and what counts as a good reply.
+- **Task focus** — standing instructions keep CLD on the application's purpose across a long conversation, instead of drifting with each user turn.
+
+Because the API is stateless, you send the system prompt with every request. That makes it durable configuration for the application rather than a one-off instruction the user happened to type. Users generally do not see it, and your server controls it — which also makes it the right place for rules users should not be able to casually override by phrasing their message differently.
+
+Here is the basic structure. You define the prompt as a plain string and pass it into the `create` call through the `system` parameter:
 
 ```python
-history = []
-add_user_turn(history, "How do I solve 5x + 2 = 3 for x?")
+messages = []
+add_user_message(messages, "How do I solve 5x + 2 = 3 for x?")
 
-tutor_rules = """
+system_prompt = """
 You are a patient math tutor working with a student.
 
 Never give the final answer or a complete solution right away.
@@ -53,59 +62,71 @@ If the student is stuck, demonstrate the technique on a different,
 similar problem, then return to theirs.
 """
 
-reply = client.messages.create(
+message = client.messages.create(
     model=model,
     max_tokens=1000,
-    messages=history,
-    system=tutor_rules,
+    messages=messages,
+    system=system_prompt,
 )
-print(reply.content[0].text)
+print(message.content[0].text)
 ```
 
-The contrast is dramatic. Without the system prompt, CLD solves the equation completely and immediately. With it, CLD responds like a tutor: it asks what first step might isolate x, and nudges the student to think about which operation to apply to both sides. Same model, same user message — different standing instructions, different product.
+Writing good system prompts is a skill this course returns to in the prompt-engineering section, but the basics are already visible here. State the role plainly. State the key prohibitions explicitly — "never give the final answer right away." And describe the desired process, not just the desired outcome.
 
-Writing good system prompts is a skill this course returns to in the prompt-engineering section, but the basics already visible here are worth noting: state the role plainly, state the key prohibitions explicitly ("never give the final answer right away"), and describe the desired process, not just the desired outcome.
+## Seeing the Difference
 
-## Making the chat helper flexible
+Run the same user message both ways and the contrast is dramatic.
 
-Hard-coding one system prompt into your call sites gets unwieldy as soon as an application has more than one mode. The lesson generalizes the helper from the previous lesson so the system prompt is an optional parameter:
+Without a system prompt, CLD solves the equation completely and immediately. Helpful, but it does not encourage the student to think through the problem.
+
+With the tutor system prompt, CLD responds like a tutor. It asks what first step might isolate x, and nudges the student to think about which operation to apply to both sides.
+
+Same model, same user message. Different standing instructions, different product.
+
+## Building a Flexible Chat Function
+
+Hard-coding one system prompt into your call sites gets unwieldy as soon as your application has more than one mode. So generalize the helper from the previous lesson: accept the system prompt as an optional parameter.
 
 ```python
-def send(history: list, system: str | None = None) -> str:
+def chat(messages, system=None):
     params = {
         "model": model,
         "max_tokens": 1000,
-        "messages": history,
+        "messages": messages,
     }
     if system:
         params["system"] = system
 
-    reply = client.messages.create(**params)
-    return reply.content[0].text
+    message = client.messages.create(**params)
+    return message.content[0].text
 ```
 
-The conditional is not stylistic. The API does not accept `system=None` — passing the parameter with a null value is an error, while omitting it entirely is fine. Building a parameter dictionary and adding optional keys only when they have values is the standard pattern, and it generalizes to every optional parameter you will meet later (temperature, stop sequences, tools): include what is set, omit what is not.
+The conditional is not stylistic. The API does not accept `system=None` — passing the parameter with a null value is an error, while omitting it entirely is fine.
+
+So you build a parameter dictionary and add optional keys only when they have values. That pattern generalizes to every optional parameter you will meet later — temperature, stop sequences, tools: include what is set, omit what is not.
 
 Now both modes are one call apart:
 
 ```python
-history = []
-add_user_turn(history, "How do I solve 5x + 2 = 3 for x?")
+messages = []
+add_user_message(messages, "How do I solve 5x + 2 = 3 for x?")
 
-print(send(history))                      # generic assistant behavior
-print(send(history, system=tutor_rules))  # tutor behavior
+print(chat(messages))                        # generic assistant behavior
+print(chat(messages, system=system_prompt))  # tutor behavior
 ```
 
-Running the same history through both is also a good development habit: it isolates exactly what your system prompt contributes, which matters when you later evaluate prompt changes systematically in the prompt-evaluation section.
+Running the same history through both is also a good development habit. It isolates exactly what your system prompt contributes, which matters when you later evaluate prompt changes systematically in the prompt-evaluation section.
 
-## System prompt vs. user message: where does an instruction belong?
+Finally, a rule of thumb for where an instruction belongs:
 
-- **System prompt:** identity and role, tone, standing rules, output format defaults, things that must hold for every user and every turn. Owned by the application.
-- **User message:** the actual task or question for this turn, including per-request specifics ("answer in one sentence," "use this document").
+- **System prompt:** identity and role, tone, standing rules, output format defaults — anything that must hold for every user and every turn. Owned by the application.
+- **User message:** the actual task or question for this turn, including per-request specifics like "answer in one sentence" or "use this document."
 
-Putting standing rules into the first user message instead is fragile: they compete with later user turns, they are visible and editable in the transcript you manage, and they read as something the user said rather than as application configuration. The dedicated `system` parameter exists precisely to avoid that.
+Putting standing rules into the first user message instead is fragile. They compete with later user turns, they are visible and editable in the transcript you manage, and they read as something the user said rather than as application configuration. The dedicated `system` parameter exists precisely to avoid that.
 
-One cost note: the system prompt is input tokens on every request, so an enormous system prompt is a recurring expense. Prompt caching, covered later in the course, exists largely to make long, stable system prompts cheap.
+One cost note: the system prompt counts as input tokens on every request, so an enormous system prompt is a recurring expense. Prompt caching, covered later in the course, exists largely to make long, stable system prompts cheap.
+
+System prompts are essential for building Al applications that behave consistently and appropriately for their purpose. They are how a generic model becomes a specialized, role-appropriate one.
 
 ## Key takeaways
 

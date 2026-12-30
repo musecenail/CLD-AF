@@ -14,17 +14,17 @@ By the end of this lesson you should be able to:
 - Clean and validate the returned text before using it.
 - Recognize the limits of this technique and where tool-based structured output (later in the course) takes over.
 
-## The problem: helpful wrapping
+Ask CLD for structured data — a JSON object, a Python function, a bulleted list — and you will usually get the data wrapped in hospitality: an introductory sentence, a markdown code fence, the content itself, then a closing explanation of what it did. For a human reader that is pleasant. For software it is contamination, and sometimes you need just the raw data with nothing else.
 
-Ask CLD for structured data — a JSON object, a Python function, a bulleted list — and it typically returns the data wrapped in hospitality: an introductory sentence, a markdown code fence, the content, then a closing explanation of what it did. For a human reader that is pleasant. For software it is contamination.
+Picture a small web app that generates AWS EventBridge rules. Your user describes what to monitor, clicks generate, and expects clean JSON they can copy straight into their infrastructure. If the response arrives as prose plus a fenced code block plus commentary, "copy all" copies garbage, and your user has to select the JSON portion by hand.
 
-Picture a small web app that generates AWS EventBridge rules: the user describes what to monitor, clicks generate, and expects clean JSON they can copy straight into their infrastructure. If the response arrives as prose plus a fenced code block plus commentary, "copy all" copies garbage; the user has to manually select the JSON portion. The same friction appears in pipelines: a parser fed markdown fences and explanations fails, or needs brittle cleanup code that breaks whenever CLD phrases the wrapping differently.
+The same friction shows up in pipelines. A parser fed markdown fences and explanations fails outright, or needs brittle cleanup code that breaks whenever CLD phrases the wrapping differently.
 
-Prompting harder ("return ONLY JSON, no explanation") helps but is an instruction the model follows probabilistically. This lesson's technique is mechanical: it constrains generation itself so there is nowhere for wrapping to go.
+Prompting harder — "return ONLY JSON, no explanation" — helps, but it is an instruction the model follows probabilistically. The technique in this lesson is mechanical: it constrains generation itself, so there is nowhere for the wrapping to go.
 
-## The bracket: prefill the opening, stop at the closing
+## Combining Stop Sequences with Assistant Message Prefilling
 
-Combine the two controls from Lesson 8:
+The solution combines the two controls from Lesson 8 into a bracket around the payload:
 
 1. **Prefill** the assistant turn with the opening marker of the structure — for JSON in a markdown block, the opening fence with its language tag.
 2. **Stop** generation at the closing marker — the closing fence.
@@ -38,16 +38,22 @@ text = send(history, stop_sequences=["```"])
 print(text)
 ```
 
-What happens inside the request:
+Run that and you get back just the JSON: no preamble, no fence, no commentary.
 
-- CLD reads the user request and would normally plan an introduction, the JSON, and an explanation.
-- It then sees the assistant turn already containing the opening fence, and treats the reply as already inside the JSON block. The introduction phase has, from its perspective, already happened.
-- It generates the JSON content itself.
-- When it tries to close the block with the closing fence, that string matches the stop sequence, generation halts immediately, and the fence is excluded from the returned text.
+Note what you do *not* do here. In Lesson 8's stance-steering example you prepended the prefill to reassemble the reply. Here the prefill is scaffolding, not content, and discarding it is the whole point.
 
-The result is exactly what was generated between the two markers: the raw JSON, with no preamble, no fence, and no commentary. Note that you do **not** prepend the prefill here, unlike the stance-steering example in Lesson 8 — the prefill was scaffolding, not content, and discarding it is the point.
+## How It Works Behind the Scenes
 
-## Cleaning and validating
+Walk through the request from CLD's side and the trick stops looking like a trick:
+
+1. CLD reads your user message and plans a full reply: an introduction, the JSON, and an explanation.
+2. It then sees the assistant turn already containing the opening fence, and treats the reply as already inside the JSON block. The introduction phase has, from its perspective, already happened.
+3. It generates the JSON content itself.
+4. When it tries to close the block with the closing fence, that string matches your stop sequence, generation halts immediately, and the fence is excluded from the returned text.
+
+What you receive is exactly what was generated between the two markers — the payload, and nothing around it.
+
+## Cleaning Up the Output
 
 The returned text may carry leading or trailing newlines. Strip it, then parse it with a real parser rather than trusting its shape:
 
@@ -57,31 +63,23 @@ import json
 rule = json.loads(text.strip())
 ```
 
-Parsing does double duty: it converts the text into a data structure your code can use, and it validates that CLD actually produced well-formed JSON. If `json.loads` raises, you have a clean, immediate signal to retry, repair, or fall back — far better than discovering malformed data three systems downstream. The same discipline applies to other formats: compile generated Python before running it, split and sanity-check generated lists, and so on.
+Parsing does double duty. It converts the text into a data structure your code can use, and it validates that CLD actually produced well-formed JSON. If `json.loads` raises, you have a clean, immediate signal to retry, repair, or fall back — far better than discovering malformed data three systems downstream.
 
-## Generalizing beyond JSON
+Apply the same discipline to other formats: compile generated Python before you run it, split and sanity-check generated lists, and so on.
 
-The bracket works for any format with recognizable opening and closing markers:
+The bracket generalizes to any format with recognizable opening and closing markers:
 
-- **Python code:** prefill the opening python fence, stop at the closing fence; the result is runnable source with no explanation.
-- **Bulleted lists:** prefill with the first bullet marker, stop at a marker that would begin commentary, or simply let the list end naturally once the prefill has committed CLD to list format.
-- **Tagged sections:** prefill an opening tag such as `<result>` and stop at `</result>` when you design the format yourself. Invented markers are often better than markdown fences because they cannot collide with content.
+- **Python code:** prefill the opening python fence, stop at the closing fence, and you get runnable source with no explanation.
+- **Bulleted lists:** prefill with the first bullet marker, then stop at a marker that would begin commentary — or simply let the list end naturally once the prefill has committed CLD to list format.
+- **Tagged sections:** prefill an opening tag such as `<result>` and stop at `</result>` when you design the format yourself. Invented markers are often better than markdown fences, because they cannot collide with content.
 
-Design rules for the markers:
+Three design rules keep the markers working for you. Make the prefill commit CLD to the format unambiguously — the more specific the opening, fence plus language tag or tag plus first field name, the less room for drift. Keep the stop sequence out of legitimate content: a closing code fence is safe for JSON but risky if generated code contains triple backticks inside a string. And keep `max_tokens` high enough for the full structure, checking `stop_reason` to tell "stopped at the marker" apart from "ran out of budget," since a truncated object will fail parsing either way.
 
-- The prefill should commit CLD to the format unambiguously — the more specific the opening (fence plus language tag, tag plus first field name), the less room for drift.
-- The stop sequence must not occur inside legitimate content. A closing code fence is safe for JSON but risky if the generated code itself contains triple backticks in a string.
-- Keep `max_tokens` high enough for the full structure; a bracket does not help if generation is truncated mid-object, and a truncated object will fail parsing. Check `stop_reason` to distinguish "stopped at marker" from "ran out of budget."
+Be clear-eyed about the limits, too. The bracket guarantees format boundaries, not schema: it cannot promise the JSON carries the fields, types, or values your application needs. That comes from specifying the structure precisely in your prompt and validating after parsing — and, later in this course, from tool use, where CLD fills in a declared schema.
 
-## Limits of the technique
+Prefill support also varies by model. Where newer combinations reject prefilled assistant messages, this exact trick is unavailable, and tool-based structured output is your path. And clean extraction of a wrong EventBridge rule is still a wrong rule; evaluation, the next section, is how you measure that.
 
-Be clear-eyed about what the bracket does and does not guarantee:
-
-- **Format, not schema.** It guarantees you receive only the structured region; it does not guarantee the JSON has the fields, types, or values your application needs. Schema-level guarantees come from defining the structure precisely in the prompt and validating after parsing — and, later in this course, from tool use, where CLD fills in a declared schema.
-- **Prefill support varies by model.** As flagged earlier, newer model/SDK combinations may reject prefilled assistant messages. Where prefills are unavailable, this exact trick is unavailable too, and tool-based structured output is the path.
-- **Content quality is still the model's.** Clean extraction of a wrong EventBridge rule is still a wrong rule. Evaluation (the next section) is how you measure that.
-
-Used within those limits, the bracket is one of the highest-leverage small techniques in the API: two parameters turn "usually parseable" into "exactly the payload."
+Within those limits, this is one of the highest-leverage small techniques in the API: two parameters turn "usually parseable" into "exactly the payload," so your applications get clean, usable data with no formatting or commentary to interfere downstream.
 
 ## Key takeaways
 

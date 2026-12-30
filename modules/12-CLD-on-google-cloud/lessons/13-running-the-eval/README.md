@@ -14,13 +14,17 @@ By the end of this lesson you should be able to:
 - Load a saved dataset, execute the run, and inspect structured results.
 - Explain why the baseline prompt's verbose output is expected, and what will fix it.
 
-## From workflow to code
+Your dataset is ready, so now you build the pipeline that runs it. For each test case, you merge it with your prompt, send it to CLD, and grade what comes back.
 
-The previous lessons produced the ingredients: a baseline prompt template and a saved dataset of AWS tasks. This lesson builds the machine that runs them: for each test case, merge it into the template, send it to CLD, collect the output, and (soon) grade it. The design separates three concerns into three functions, because each will evolve independently — the prompt will be revised, the grader will be built, and the runner will be optimized.
+The workflow is simple to state: dataset in, each case combined with the template, CLD processes it, and a grader evaluates the output. You split that workflow into three functions, because each part will evolve on its own — you will revise the prompt, build the grader, and optimize the runner.
 
-## `run_prompt`: one test case in, one output out
+## Building the Core Functions
 
-The innermost function owns the prompt template. It takes a test-case record, substitutes its fields, and returns CLD's response:
+You build three functions, each with one responsibility. You start with the smallest: the one that handles a single prompt.
+
+## The run_prompt Function
+
+This function takes a test case, merges it into your template, and returns CLD's response:
 
 ```python
 def run_prompt(test_case: dict) -> str:
@@ -35,13 +39,13 @@ def run_prompt(test_case: dict) -> str:
     return send(history, temperature=0.0)
 ```
 
-Keeping the template inside this function means prompt iteration happens in exactly one place. When you later add format instructions — and you will, because this baseline has none — every test case picks up the change automatically, which is what makes version comparisons clean.
+You keep the template inside this function so prompt iteration happens in exactly one place. When you later add format instructions — and you will, because this baseline has none — every test case picks up the change automatically. That is what makes your version comparisons clean.
 
-Expect the baseline's outputs to be verbose: explanations, headers, markdown fences around the code or JSON. That is not a bug in the pipeline; it is the measured behavior of a prompt that never asked for clean output. Seeing the failure in structured results, rather than suspecting it, is the evaluation doing its job.
+Expect verbose output for now: explanations, headers, markdown fences around the code or JSON. That is not a pipeline bug. It is the measured behavior of a prompt that never asked for clean output, and seeing the failure in structured results is your evaluation doing its job.
 
-## `run_test_case`: run, then grade
+## The run_test_case Function
 
-The middle function orchestrates a single case end to end: produce the output, grade it, and bundle everything into a result record.
+This function runs one case end to end. You produce the output, grade it, and bundle everything into a result record:
 
 ```python
 def run_test_case(test_case: dict) -> dict:
@@ -58,11 +62,15 @@ def run_test_case(test_case: dict) -> dict:
     }
 ```
 
-The hardcoded score of 10 is deliberate scaffolding. It lets you verify the entire pipeline — dataset loading, template merging, API calls, result collection — before investing in grading logic. If something is broken, you want to learn that from a three-case run with a fake score, not after building a sophisticated grader on top of a broken runner. The result record's shape is the real deliverable here: output, the originating test case, and score travel together, so analysis never has to re-join data from separate lists.
+Your hardcoded score of 10 is deliberate scaffolding. It lets you verify the whole pipeline — dataset loading, template merging, API calls, result collection — before you invest in grading logic.
 
-## `run_eval`: the whole dataset
+If something is broken, you want to learn that from a three-case run with a fake score, not after building a sophisticated grader on top of a broken runner.
 
-The outer function is a loop:
+The result record's shape is the real deliverable here. Output, originating test case, and score travel together, so your analysis never has to re-join data from separate lists.
+
+## The run_eval Function
+
+This function coordinates the full run. You loop over the dataset and collect every result:
 
 ```python
 def run_eval(dataset: list[dict]) -> list[dict]:
@@ -73,11 +81,13 @@ def run_eval(dataset: list[dict]) -> list[dict]:
     return results
 ```
 
-Sequential execution is fine for a handful of cases. It will not stay fine: each case is a network round trip plus generation time, and even with a fast model like Haiku a full dataset run takes on the order of thirty seconds — and that grows linearly with dataset size and output length. The course addresses speed later with concurrency; the important design point now is that `run_test_case` is a self-contained unit of work, which is exactly what parallel execution needs.
+Sequential execution is fine for a handful of cases. It will not stay fine: each case is a network round trip plus generation time, and even with a fast model like Haiku a full run takes on the order of thirty seconds. That grows linearly with dataset size and output length.
 
-## Executing and inspecting
+You address speed later with concurrency. The design point that matters now is that `run_test_case` is a self-contained unit of work — exactly what parallel execution needs.
 
-Load the saved dataset and run:
+## Running the Evaluation
+
+You load your saved dataset and run it through the pipeline:
 
 ```python
 import json
@@ -86,20 +96,41 @@ with open("dataset.json") as f:
     dataset = json.load(f)
 
 results = run_eval(dataset)
+```
+
+Give the first run some time. Even with Haiku, processing a full dataset can take around 30 seconds, and you cover optimization techniques later.
+
+## Examining the Results
+
+You get back a structured JSON array, one object per test case:
+
+```python
 print(json.dumps(results, indent=2))
 ```
 
-The output is a JSON array with one object per case: the full response text, the test case that produced it, and the (placeholder) score. Read a few outputs closely at this stage. You are checking two things: that the pipeline mechanics are correct — right task in, corresponding answer out — and what the baseline prompt's actual behavior looks like across cases. The verbosity pattern, fences and explanations around otherwise-correct code, should be obvious, and it sets up both the grading criteria (penalize extra formatting) and the prompt revisions (demand clean output) that follow.
+Each result carries three pieces of information:
 
-A few operational habits worth adopting now:
+- **output** — CLD's complete response
+- **test_case** — the original case that produced it
+- **score** — the evaluation score, still hardcoded for now
 
-- **Save results, not just print them.** Writing each run's results to a timestamped file lets you diff prompt versions case by case, not just by average score.
+Read a few outputs closely. You check two things: that the mechanics are correct (right task in, corresponding answer out), and what the baseline prompt actually does across cases.
+
+You should see the verbosity pattern clearly — fences and explanations around otherwise-correct code. That pattern sets up both your grading criteria, which will penalize extra formatting, and your prompt revisions, which will demand clean output.
+
+Adopt a few operational habits now:
+
+- **Save results, not just print them.** A timestamped file per run lets you diff prompt versions case by case, not just by average score.
 - **Record the configuration.** Model, temperature, and prompt version belong with the results; a score without its configuration cannot be reproduced or compared.
-- **Fail loudly per case.** If one API call errors, capture the error in that case's result rather than crashing the whole run — with larger datasets, one transient failure should not discard an otherwise complete evaluation. (Retries and rate-limit handling belong in the runner as it matures.)
+- **Fail loudly per case.** If one API call errors, capture the error in that case's result instead of crashing the whole run. With larger datasets, one transient failure should not discard a complete evaluation. Retries and rate-limit handling belong in the runner as it matures.
 
-## What is built and what is missing
+## What We've Accomplished
 
-At this point the pipeline does everything except judge. Dataset in, structured results out, with a clean seam where grading plugs in. That is genuinely most of an evaluation system: the remaining work — model-based and code-based graders, prompt refinement, concurrency — improves the parts, but the skeleton does not change. The next two lessons replace the hardcoded 10 with real measurement.
+You now have the core pipeline. You can take a dataset, process it through CLD on Vertex, and collect structured results. The major missing piece is grading: that hardcoded 10 needs to become real measurement.
+
+This skeleton is the foundation of most Al evaluation systems. It may look simple, but you have built most of what an eval pipeline actually does. The complexity lives in the details — better prompts, sophisticated grading, performance optimizations.
+
+Next, you replace the placeholder with graders and turn those scores into meaningful evaluations.
 
 ## Key takeaways
 
