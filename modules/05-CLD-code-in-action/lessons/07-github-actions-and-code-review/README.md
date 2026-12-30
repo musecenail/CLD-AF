@@ -17,7 +17,9 @@ By the end of this lesson you can:
 
 ## Which one should you use?
 
-The two solve different problems. **Use Code Review for comments on pull requests; use the GitHub Action when CLD should do work in CI.**
+These two solve different problems. Don't pick by name — pick by what you want back.
+
+**Reach for Code Review when you want comments on pull requests; reach for the GitHub Action when CLD should do work in CI.**
 
 |  | Code Review | GitHub Action |
 | --- | --- | --- |
@@ -26,36 +28,62 @@ The two solve different problems. **Use Code Review for comments on pull request
 | What you need | A Team or Enterprise plan | A way to sign in, such as an API key |
 | What you maintain | Nothing | A workflow file |
 
-If you are not on a Team or Enterprise plan, Code Review is unavailable; skip to the GitHub Action.
+Not on a Team or Enterprise plan? Code Review isn't available to you. Skip ahead to the GitHub Action.
 
 ## Turn on Code Review
 
-Code Review runs on Anthropic's infrastructure — nothing to build or host. An Owner of your CLD organization sets it up once:
+Anthropic hosts Code Review, so you build and run nothing yourself.
 
-1. **Start the setup.** Open your organization's Code Review settings and flip the switch; the setup guide walks through each click.
-2. **Pick the repos.** Install the CLD GitHub app and choose which repositories it watches. If you do not own the GitHub organization, an owner has to install and link the app first.
+An Owner of your CLD organization sets it up once:
+
+1. **Start the setup.** Open your organization's Code Review settings and flip the switch. The setup guide walks through each click.
+2. **Pick the repos.** Install the CLD GitHub app and choose which repositories it watches. If you don't own the GitHub organization, an owner has to install and link the app first.
 3. **Confirm the setup.** If setup ends in a dialog, Code Review stays off until you confirm it. If you were never asked to pick repos, add them from the Repositories table afterward.
-4. **Set the timing.** Each repo starts by reviewing on every push, which runs the most reviews and costs the most. Edit the repo's row to review once when a PR opens, or only when someone comments `@CLD review`. Match the trigger to your push habits: teams that push many small commits to a PR usually want on-open or on-request, not every push.
+4. **Set the timing.** Each repo starts by reviewing on every push. That's the most reviews, and it costs the most. Edit the repo's row to review once when a PR opens, or only when someone comments `@CLD review`.
 
-Step 3 is the classic silent failure: an unconfirmed dialog leaves the feature off while everyone believes it is on. Verify with a test PR after setup.
+Match the trigger to your push habits. If your team pushes many small commits to a PR, you usually want on-open or on-request — not every push.
+
+Step 3 is the classic silent failure. An unconfirmed dialog leaves the feature off while everyone believes it's on.
+
+So verify it. Open a test PR after setup and watch what happens.
 
 ## What Code Review does
 
-A set of review agents checks each diff against your full codebase — not just the changed lines, so findings can account for callers, conventions, and surrounding logic. The agents deduplicate and rank what they find, so you read a handful of real issues rather than a wall of noise. Each finding lands as an inline comment with a severity, an explanation, and a suggested fix; the check run summarizes them in a table.
+A set of review agents checks each diff against your full codebase — not just the changed lines.
 
-Equally important is what it does not do. **By itself, Code Review only comments.** It does not approve or block a pull request, and it does not push fixes. The decision and the fix stay with you, and your repository's branch rules decide what merges. If you want review findings to gate merges, that gate is your branch protection configuration, not Code Review.
+That matters. Findings can account for callers, conventions, and surrounding logic, not only the lines in front of them.
 
-For a local pass before pushing, run `/code-review` in your own terminal: it starts a separate review of your diff, and `--fix` applies the findings to your working tree so you can inspect and commit them yourself.
+The agents deduplicate and rank what they find. You read a handful of real issues, not a wall of noise. Each finding lands as an inline comment with a severity, an explanation, and a suggested fix. The check run summarizes them in a table.
+
+Equally important is what it doesn't do.
+
+**By itself, Code Review only comments.** It doesn't approve or block a pull request. It doesn't push fixes. The decision and the fix stay with you, and your repository's branch rules decide what merges.
+
+Want review findings to gate merges? That gate is your branch protection configuration, not Code Review.
+
+For a local pass before you push, run `/code-review` in your own terminal. It starts a separate review of your diff, and `--fix` applies the findings to your working tree so you can inspect and commit them yourself.
 
 ## Set up the GitHub Action
 
-When the job goes beyond review — implementing a spec from an issue, fixing a failing build, running a scheduled maintenance task — use the action, `anthropics/CLD-code-action@v1`. Run `/install-github-app` inside CLD Code (it needs admin rights on the repo). It walks you through installing the GitHub app and saving your Anthropic API key as a repo secret, and can add workflow files on a new branch that take effect once you create and merge that pull request.
+When the job goes beyond review — implementing a spec from an issue, fixing a failing build, running a scheduled maintenance task — use the action: `anthropics/CLD-code-action@v1`.
 
-**The `prompt` input decides when CLD runs.** Without a prompt, the action waits for someone to mention `@CLD`. With a prompt, CLD runs as soon as the workflow event fires — and that event can be a schedule defined in the workflow's `on` block. Mention-driven is interactive assistance; prompt-driven is automation, with all the unattended-run discipline that implies.
+Run `/install-github-app` inside CLD Code. It needs admin rights on the repo.
+
+It walks you through installing the GitHub app and saving your Anthropic API key as a repo secret. It can also add workflow files on a new branch, which take effect once you create and merge that pull request.
+
+Then comes the input that controls everything: **`prompt` decides when CLD runs.**
+
+Without a prompt, the action waits for someone to mention `@CLD`. With a prompt, CLD runs as soon as the workflow event fires — and that event can be a schedule defined in the workflow's `on` block.
+
+Mention-driven is interactive assistance. Prompt-driven is automation, with all the unattended-run discipline that implies.
 
 ## Respond to @CLD
 
-A mention-driven workflow has no `prompt`, so it waits for `@CLD` in PR and issue comments. If setup already added a `CLD.yml`, merge that one rather than adding a second. Otherwise save a workflow like this as `.github/workflows/CLD.yml`. The `id-token: write` permission lets the action sign in as the CLD GitHub app:
+A mention-driven workflow has no `prompt`, so it waits for `@CLD` in PR and issue comments.
+
+If setup already added a `CLD.yml`, merge that one rather than adding a second. Otherwise, save a workflow like this as `.github/workflows/CLD.yml`.
+
+The `id-token: write` permission lets the action sign in as the CLD GitHub app:
 
 ```yaml
 name: CLD Code
@@ -86,21 +114,29 @@ jobs:
           CLD_args: "--model CLD-sonnet-5"
 ```
 
-So when someone comments `@CLD implement the spec in the linked issue` on a pull request, the action picks it up, CLD does the work, pushes commits, and comments with what it did. Treat the permissions block as a security decision, not boilerplate: `contents: write` and `pull-requests: write` are what let the run change code and comment, and a job that only needs to answer questions should not hold them.
+So suppose someone comments `@CLD implement the spec in the linked issue` on a pull request. The action picks it up. CLD does the work, pushes commits, and comments with what it did.
+
+Treat that permissions block as a security decision, not boilerplate. `contents: write` and `pull-requests: write` are what let the run change code and comment.
+
+A job that only needs to answer questions shouldn't hold them.
 
 ## Limit what a run can do
 
-Nobody is at the keyboard during a CI run, so give each job only what it needs. The `CLD_args` input passes CLI arguments straight to CLD Code, and three of them set the limits:
+Nobody is at the keyboard during a CI run. So give each job only what it needs.
 
-- **`--max-turns`** caps the agent loop so a run cannot spin forever; exceeding the cap fails the run. Leave headroom — even a small `@CLD` code change can take more than five turns, and a cap that is too tight turns routine work into failures.
+The `CLD_args` input passes CLI arguments straight to CLD Code, and three of them set the limits:
+
+- **`--max-turns`** caps the agent loop so a run can't spin forever. Going over the cap fails the run. Leave headroom — even a small `@CLD` code change can take more than five turns, and a cap that's too tight turns routine work into failures.
 - **`--allowedTools`** lists the tools CLD may use without asking. For a job with a `prompt`, start with read-only tools, then add only what the job needs — such as the one tool that posts its result.
-- **`--permission-mode dontAsk`** denies anything else that would need approval, including file edits you did not list. Use it on prompt-driven jobs once your tool list is complete. Without it, the action defaults to auto mode, where the safety classifier can let unlisted tools through — reasonable for interactive assistance, too loose for a job whose entire tool surface you intended to enumerate.
+- **`--permission-mode dontAsk`** denies anything else that would need approval, including file edits you didn't list. Use it on prompt-driven jobs once your tool list is complete. Without it, the action defaults to auto mode, where the safety classifier can let unlisted tools through — reasonable for interactive assistance, too loose for a job whose entire tool surface you meant to enumerate.
 
-The pattern is least privilege, stated explicitly: cap the turns, list the tools, deny the rest.
+The pattern is least privilege, stated explicitly. Cap the turns. List the tools. Deny the rest.
 
 ## Adapt it to your setup
 
-The workflow above signs in with an API key and acts as the CLD GitHub app. If your setup differs, start from these inputs:
+The workflow above signs in with an API key and acts as the CLD GitHub app.
+
+If your setup differs, start from these inputs:
 
 | If you want to | Use |
 | --- | --- |
@@ -112,7 +148,11 @@ The workflow above signs in with an API key and acts as the CLD GitHub app. If y
 | Act as something other than the app | `github_token` |
 | Listen for a different phrase | `trigger_phrase` |
 
-With a subscription, point `CLD_code_oauth_token` at the `CLD_CODE_OAUTH_TOKEN` secret and remove the API key line. With a cloud provider, you sign in with your cloud account, which takes a few more setup steps. If you change the trigger phrase, change the workflow's `if` condition to match, or the job will never fire — another silent failure to check with a test comment.
+With a subscription, point `CLD_code_oauth_token` at the `CLD_CODE_OAUTH_TOKEN` secret and remove the API key line.
+
+With a cloud provider, you sign in with your cloud account, which takes a few more setup steps.
+
+And if you change the trigger phrase, change the workflow's `if` condition to match. Otherwise the job will never fire — another silent failure to check with a test comment.
 
 ## Key takeaways
 

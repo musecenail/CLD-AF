@@ -15,32 +15,46 @@ By the end of this lesson you should be able to:
 - Choose a `mime_type` and rely on the SDK's automatic serialization.
 - Test both resource types in the Inspector's Resources tab.
 
-## Data, not actions
+You have used tools to let CLD act. Now you will expose data your application can fetch on its own schedule.
 
-Tools are how CLD *does* things. **Resources** are how a server *exposes data* for clients to fetch. The closest everyday analogy is a GET handler in an HTTP server: the client names what it wants, the server returns it, and nothing in the world changes as a side effect. Whenever the need is "fetch information" rather than "perform an action," a resource is the natural primitive.
+Think of a resource as a GET handler. Your client asks for something by name, your server hands it back, and nothing changes as a side effect. When you need information rather than an action, reach for a resource.
 
-The control difference matters as much as the read-only one. A tool call is CLD's decision, made mid-conversation. A resource read is the **application's** decision, made by your code at a moment you choose. That makes resources the right vehicle for context your application already knows is relevant: instead of hoping the model asks for the right document, you fetch it and put it in front of the model yourself.
+Control is the deeper difference. CLD decides when to call a tool, in the middle of a conversation. Your code decides when to read a resource, at a moment you choose. So when your application already knows which context matters, you can fetch it yourself and place it in front of CLD, instead of hoping CLD asks for it.
 
-## The motivating feature: `@`-mentions
+## Understanding Resources Through an Example
 
-The course project adds a document-mention feature to the chatbot. The user types `@` followed by a document name to reference a file, the way you might mention a person in a chat app. Two operations make that work:
+In this project, you will add document mentions to the chatbot. Your user types `@` plus a document name, much as they would mention a person in a chat app.
 
-1. **List all available documents**, to power the autocomplete that appears when the user types `@`.
-2. **Fetch one document's contents**, when the user has mentioned it.
+That one feature needs two operations from your server:
 
-When the user sends a message like "What's in the @report.pdf file?", the application resolves the mention before CLD ever sees the question: it fetches the document through the client and injects the contents into the prompt, wrapped so CLD can tell document text from user text. CLD answers with the material already in context and never spends a tool call fetching it. Faster, more predictable, and the user explicitly chose what to include — three properties that follow directly from the application, not the model, being in control.
+1. List every available document, so your interface can show autocomplete suggestions as soon as `@` is typed.
+2. Fetch the contents of one document once your user has mentioned it.
 
-Notice that both operations are reads. Nothing is created, edited, or deleted. That is the signal that they belong in resources rather than tools — even though, mechanically, a "list documents" tool and a "read document" tool could do the same jobs. (Indeed, the read tool from Lesson 3 overlaps with the second operation; the difference is who decides to invoke it and when.)
+Say your user sends, "What's in the @report.pdf file?" Your application resolves that mention before CLD sees the question. It fetches the document through the client, then injects the contents into the prompt, wrapped so CLD can separate document text from user text.
 
-## How a resource read flows
+CLD now answers with the material already in context. It spends no tool call fetching anything. You get a faster, more predictable exchange, and your user explicitly chose what to include. All three properties come from your application being in control.
 
-Resources follow the same request–response rhythm as tools. When your code needs data, it asks the MCP client to read a resource identified by a **URI**. The client sends a `ReadResourceRequest` carrying that URI; the server matches the URI to a registered resource, runs the corresponding function, and returns a `ReadResourceResult` containing the data. The client hands the result back to your code.
+Notice that both operations only read. Nothing gets created, edited, or deleted. That is your signal to use resources, even though tools could mechanically do the same jobs. Your read tool from Lesson 3 overlaps with the second operation; who decides to invoke it, and when, is what sets them apart.
 
-For the autocomplete, the sequence is: user types `@`, your code asks the client for the document list, the client sends a read request for the list resource's URI, the server returns the names, and your code renders them as suggestions. The URI is the address of the data — the resource equivalent of a URL path — and designing clear URIs is part of designing a good server.
+## How Resources Work
 
-## Direct resources
+A resource read follows the same request-and-response rhythm you saw with tools.
 
-A **direct resource** has a static URI with no parameters. It always returns the same *kind* of thing (the current document list), and it suits operations that need no input. Definition mirrors tool definition, with the `@mcp.resource()` decorator:
+Your code asks the MCP client for data identified by a **URI**. The client sends a `ReadResourceRequest` carrying that URI. Your server matches the URI to a registered resource, runs the matching function, and returns a `ReadResourceResult` with the data. The client passes that result back to your code.
+
+Trace the autocomplete through that flow. Your user types `@`. Your code asks the client for the document list. The client sends a read request for the list resource's URI, your server returns the names, and your code renders them as suggestions.
+
+Treat the URI as the address of your data, the resource equivalent of a URL path. Choosing clear URIs is part of designing a server other people can use without guessing.
+
+## Types of Resources
+
+You will define one resource of each type, and together they cover the two operations above.
+
+### Direct Resources
+
+A direct resource has a static URI and takes no parameters. It always returns the same kind of thing, here the current document list, so it suits operations that need no input.
+
+You define it with the `@mcp.resource()` decorator, much as you defined tools:
 
 ```python
 @mcp.resource("docs://documents", mime_type="application/json")
@@ -48,11 +62,11 @@ def list_docs() -> list[str]:
     return list(docs.keys())
 ```
 
-The URI scheme (`docs://`) is yours to choose; pick something that namespaces your server's data sensibly. The function simply returns the list of document IDs. Note that it returns a Python list, not a JSON string — serialization is the SDK's job, as discussed below.
+The `docs://` scheme is yours to choose. Pick one that namespaces your server's data sensibly. Your function simply returns the document IDs, and note the return type: you hand back a Python list, not a JSON string. Serialization is the SDK's job, as you will see below.
 
-## Templated resources
+### Templated Resources
 
-A **templated resource** embeds parameters in its URI, in braces. The SDK parses an incoming URI against the template, extracts the parameter values, and passes them to your function as keyword arguments:
+A templated resource embeds parameters in its URI, inside braces. When a read arrives, the SDK matches the URI against your template, extracts each value, and passes it to your function as a keyword argument:
 
 ```python
 @mcp.resource("docs://documents/{doc_id}", mime_type="text/plain")
@@ -62,36 +76,44 @@ def fetch_doc(doc_id: str) -> str:
     return docs[doc_id]
 ```
 
-A read of `docs://documents/report.pdf` therefore calls `fetch_doc` with `doc_id="report.pdf"`. The parameter name in the template must match the function parameter name — that is how the SDK knows where each extracted value goes. Error handling follows the same pattern as tools: raise `ValueError` for an unknown ID and the client receives a proper error instead of empty content.
+Read `docs://documents/report.pdf` and the SDK calls `fetch_doc` with `doc_id="report.pdf"`. Keep the name in your template identical to your function parameter name, because that match is how the SDK knows where each extracted value belongs.
 
-The direct/templated pair maps exactly onto the mention feature's two operations: one static URI for the catalog, one template for individual documents. That pairing — list resource plus item template — is a pattern you will reuse constantly when exposing collections.
+Handle errors the way you did with tools. Raise `ValueError` for an unknown ID, and your client receives a proper error instead of empty content.
 
-## MIME types and serialization
+Step back and you have a reusable pattern: one static URI for a catalog, one template for individual items. You will pair a list resource with an item template again and again when you expose collections.
 
-Resources can return essentially any data: strings, structured JSON, binary content. The `mime_type` parameter tells the client what kind of data to expect, so it can handle the result correctly:
+## Implementation Details
 
-- `"application/json"` for structured data, like the document list.
+Your resources can return almost any data: strings, structured JSON, or binary content. You declare what you are returning with `mime_type`, so your client knows how to handle the result:
+
+- `"application/json"` for structured data, like your document list.
 - `"text/plain"` for plain text, like a document's contents.
-- `"application/pdf"` for binary files, and similarly for other binary formats.
+- `"application/pdf"` for binary files, and likewise for other binary formats.
 
-Two practical points. First, the SDK serializes return values automatically: return a list or dict and it becomes JSON on the wire; you do not hand-convert objects to strings. Second, the MIME type is a contract with the client — Lesson 7 shows the client branching on it to decide whether to parse JSON or pass text through. Declaring it accurately is what makes that client code simple and reliable. A resource that returns JSON while claiming to be plain text will confuse every consumer downstream.
+Two details will save you work. First, the SDK serializes your return values automatically. Return a list or a dict and it becomes JSON on the wire; you never hand-convert objects to strings.
 
-## Testing in the Inspector
+Second, your declared type is a contract with your client. In the next lesson, your client code branches on it to decide whether to parse JSON or pass text through. Declare it accurately and that client code stays simple. Return JSON while claiming plain text, and you will confuse every consumer downstream.
 
-As with tools, verify resources in the Inspector before wiring up client code. Start it against your server:
+## Testing Your Resources
+
+Verify your resources in the Inspector before you write any client code. Start it against your server:
 
 ```bash
 uv run mcp dev mcp_server.py
 ```
 
-(Without `uv`, activate your environment and use `npx @modelcontextprotocol/inspector mcp run mcp_server.py` instead, as in Lesson 4.)
+Without `uv`, activate your environment and use `npx @modelcontextprotocol/inspector mcp run mcp_server.py` instead, as you did in Lesson 4.
 
-Connect, then open the **Resources** tab. It is organized into two sections that mirror the two resource types:
+Connect, then open the **Resources** tab. You will find two sections that mirror the two types you just defined:
 
-- **URIs** — your direct, static resources, listed by URI.
-- **Templates** — your templated resources, listed by their URI pattern.
+- **URIs** lists your direct resources by their static URI.
+- **Templates** lists your templated resources by their URI pattern.
 
-Click a direct resource to read it immediately. For a template, supply values for its parameters first, then execute. Either way, the Inspector shows the exact response structure your client will receive — the URI, the `mimeType`, and the serialized data — so you can confirm both the payload and its declared type before writing consuming code. Test the failure case too: request a document ID that does not exist and confirm the error comes back cleanly.
+Click a direct resource and you read it immediately. For a template, fill in values for its parameters first, then execute it.
+
+Either way, the Inspector shows you the exact response your client will receive: the URI, the `mimeType`, and the serialized data. Confirm both the payload and its declared type now, while fixing them is cheap.
+
+Test the failure case too. Request a document ID that does not exist and check that the error comes back cleanly.
 
 ## Key takeaways
 

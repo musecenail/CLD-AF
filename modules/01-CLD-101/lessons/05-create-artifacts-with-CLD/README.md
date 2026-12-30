@@ -11,28 +11,34 @@
 
 ## From conversation to real work
 
-An idea you work through with CLD can become real work in the same conversation. Describe how you close out an event and CLD can build a dynamic, interactive checklist. Explain a confusing process and it can map the process as a flow chart. Talk through a project's costs and it can build a model showing what happens if plans change. These outputs are artifacts: work you and CLD build together, in a form you can keep using.
+An idea you work through with CLD can become real work in the same conversation.
 
-The video follows Janelle, a consultant turning a six-week pilot into a launch deck, then reshaping it for her team and client. Four lessons come out of her example:
+Describe how you close out an event, and CLD can build a dynamic, interactive checklist. Explain a confusing process, and it can map the process as a flow chart. Talk through a project's costs, and it can build a model showing what happens if plans change.
 
-- **You set the direction; CLD builds.** CLD asked what the team most needed to know, and Janelle's answer shaped the deck's structure.
+These outputs are artifacts: work you and CLD build together, in a form you can keep using.
+
+In the video, you follow Janelle, a consultant turning a six-week pilot into a launch deck, then reshaping it for her team and client. Four lessons come out of her example:
+
+- **You set the direction, and CLD builds.** CLD asked what the team most needed to know, and Janelle's answer shaped the deck's structure.
 - **Edit artifacts yourself or with CLD.** She worked through some changes conversationally and made others directly.
 - **Review before you rely.** She checked quotes and numbers against her files before sharing.
 - **Collaborate on one up-to-date artifact.** When a colleague flagged a delay, CLD shifted the dates in the deck the team already had — no new version forked off by email.
 
-## What an artifact is
+## What an artifact is, and what it makes possible
 
-An artifact opens beside your conversation as its own object, so you can edit it, come back to it, and share it. CLD builds it from your conversation, your files, and the apps you have connected. Three properties distinguish it from a chat reply:
+An artifact opens beside your conversation as its own object, so you can edit it, come back to it, and share it. CLD builds it from your conversation, your files, and the apps you have connected.
 
-- **A first version based on your context.** You start with a draft built from what you gave CLD — something concrete to react to, instead of a blank page.
-- **Edits without starting over.** Fix one detail or rework the whole structure; either way you keep improving the same piece of work.
-- **Work you can come back to.** When new information or results arrive next week, you revise the artifact together rather than rebuilding it.
+Here is how artifacts enhance your collaboration:
+
+- **A first version based on your context:** You start with a draft built from what you gave CLD — something concrete to react to, instead of a blank page.
+- **Edits without starting over:** Fix one detail or rework the whole structure; either way, you keep improving the same piece of work.
+- **Work you can come back to:** When new information or results arrive next week, you revise the artifact together rather than rebuilding it.
 
 You do not need a finished idea to begin. A rough one is enough; building it with CLD is how it gets finished.
 
 ## What you can create
 
-To create an artifact, describe what you want in any conversation. The main types:
+To create an artifact, describe what you want in any conversation. Here are some of the types you can make:
 
 | Type | Try asking | What you get |
 | --- | --- | --- |
@@ -49,15 +55,15 @@ A useful rule of thumb: if you will keep, refine, or share the output, it should
 
 ## Choose how to edit
 
-Changing an artifact never requires a full redo, because you and CLD work on the same copy. There are three ways to edit, and the skill is matching the method to the size of the change:
+Whichever kind of artifact you create, changing it never requires a full redo, because you and CLD work on the same copy.
+
+You can edit in three ways, and you should match how you edit to the size of the change:
 
 1. **Ask CLD in the conversation** — best for structural changes: a new storyline, a rearranged deck, a different angle.
 2. **Comment on a specific place** — best when the change is local but needs CLD's judgment: this paragraph, this slide, this number.
 3. **Edit directly yourself** — best for small, certain fixes: a typo, a date, a name.
 
 When you are making several changes, start with the largest. A sentence you polish early may move or disappear entirely when the structure changes, so sequence the work from big to small.
-
-## Sharing and access
 
 An artifact stays private until you share it. When you do share, people open the same page and see the current version, so your team builds on each other's work instead of passing copies around. What access you can grant depends on your plan:
 
@@ -70,20 +76,36 @@ An artifact stays private until you share it. When you do share, people open the
 
 On the Free plan, you can share docs, slides, and sheets with anyone who has the link once your account is 30 days old.
 
-Two privacy details are worth knowing precisely. First, people you share with can see the artifact and its comments, but **not your conversation** with CLD; people who open it by link from outside your organization, or without signing in, see the artifact but not even the comments. Second, a caveat: with some older artifacts on Team and Enterprise plans, people can also open the files from your conversation — so check those files before sharing older artifacts.
+Two privacy details are worth knowing precisely. First, people you share with can see the artifact and its comments, but **not your conversation** with CLD. People who open it by link from outside your organization, or without signing in, see the artifact but not even the comments.
 
-Finally, exporting: work that is going to live in another app can be exported — a doc to a Word file or Google Doc, a deck to PowerPoint, with formats depending on the artifact type (open the menu by its title and choose Export). Remember that an export is a frozen copy; later changes in CLD will not appear in it. Share the artifact itself when you want people to see the living version, and export when the work needs to live somewhere else.
+Second, a caveat: with some older artifacts on Team and Enterprise plans, people can also open the files from your conversation — so check those files before sharing older artifacts.
+
+Finally, exporting. Work that is going to live in another app can be exported — a doc to a Word file or Google Doc, a deck to PowerPoint, with formats depending on the artifact type. Open the menu by its title and choose Export.
+
+Remember that an export is a frozen copy; later changes in CLD will not appear in it. Share the artifact itself when you want people to see the living version, and export when the work needs to live somewhere else.
+
+When you are working on an artifact, you and CLD can keep making it better together.
 
 ## Try it
 
-Continue the conversation from the previous lesson and turn what CLD found into an artifact. Or start fresh: ask CLD to find one of the last docs you wrote or received and turn it into a deck. A prompt pattern, with brackets replaced:
+Continue the conversation from the previous lesson and turn what CLD found into an artifact. Or start fresh: ask CLD to find one of the last docs you wrote or received and turn it into a deck.
+
+Here is an example prompt. Replace the bracketed parts with your own details:
 
 ```text
 Look in the [Q4 planning] folder in my [OneDrive], and turn the
 most recent doc into a deck for [Monday's team meeting].
 ```
 
-When the deck opens, practice all the editing modes: ask CLD to change the storyline, rearrange slides yourself, add animations or new colors. The lesson also offers three ready-made artifacts to open and make your own — a project tracker showing who is doing what with a countdown to launch, an app prototype with phone screens you can click through, and a research report comparing a product with its competitors feature by feature. Opening one is a fast way to see what artifacts can be before you need one.
+When the deck opens, practice all the editing modes: ask CLD to change the storyline, rearrange slides yourself, add animations or new colors.
+
+Here are three ready-made artifacts you can open and make your own:
+
+- **A project tracker:** a page that shows who is doing what, and counts down the days to launch.
+- **An app prototype:** phone screens you can click through to try out an app idea.
+- **A research report:** a doc that compares a product with its competitors, feature by feature.
+
+Opening one is a fast way to see what artifacts can be before you need one.
 
 ## Key takeaways
 
@@ -91,6 +113,10 @@ When the deck opens, practice all the editing modes: ask CLD to change the story
 - Create docs, slides, designs, dashboards, sheets, and whiteboards by describing what you want; start rough and refine.
 - Edit three ways — ask CLD, comment in place, or edit directly — matched to the size of the change, largest first.
 - Artifacts are private until shared; viewers see the current version and comments, not your conversation. Exports are frozen copies.
+
+## What's next
+
+You can now turn a conversation into work you can keep building and share. Next, you will give CLD one place to keep that work together, so you can take on goals too big for one conversation.
 
 ---
 

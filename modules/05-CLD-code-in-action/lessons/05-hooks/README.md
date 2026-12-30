@@ -17,13 +17,13 @@ By the end of this lesson you can:
 
 ## How a hook works
 
-A hook is deterministic code that fires at a defined moment in a session. It has three parts:
+Suppose you want CLD's shell commands checked for secrets before they run. A hook is deterministic code that fires at a defined moment in a session, and it does that job with three parts:
 
-1. **An event** — when it runs (for example, right before a tool call).
-2. **A matcher** — which tools it applies to (for example, `Bash` and `Monitor`, the two tools that run shell commands).
-3. **A command** — the script that does the work (for example, scanning the command for secrets).
+1. **An event** sets when it runs — here, right before a tool call.
+2. **A matcher** narrows the event — here, to `Bash` and `Monitor`, the two tools that run shell commands.
+3. **A command** does the work — here, a script that scans the command for secrets.
 
-All three live in a settings file. In your project's `.CLD/settings.json`:
+All three live in a settings file. Add this block to your project's `.CLD/settings.json`:
 
 ```json
 {
@@ -34,7 +34,7 @@ All three live in a settings file. In your project's `.CLD/settings.json`:
         "hooks": [
           {
             "type": "command",
-            "command": "${CLD_PROJECT_DIR}/.CLD/hooks/check-command.sh",
+            "command": "${CLD_PROJECT_DIR}/.CLD/hooks/redact-secrets.sh",
             "args": []
           }
         ]
@@ -44,13 +44,17 @@ All three live in a settings file. In your project's `.CLD/settings.json`:
 }
 ```
 
-Monitor runs commands in the background; a hook matching only `Bash` cannot see or rewrite them, so shell guardrails must cover both.
+Monitor runs commands in the background. The matcher names it because a hook matching only `Bash` can't see or rewrite Monitor commands, so shell guardrails have to cover both.
 
-When the event fires, CLD Code sends your script the details as JSON on standard input — including the tool name and its input. The script answers with an exit code or by printing JSON, and that answer decides what happens next. Run `/hooks` to confirm a hook is registered. To narrow a tool hook to one command shape, add an `if` field beside `command`, such as `"if": "Bash(curl *)"` — but leave `if` off a secrets guardrail, or Monitor commands run with the secret still in them.
+When the event fires, CLD Code sends your script the details as JSON on standard input, including the tool name and its input. The script answers with an exit code or by printing JSON, and that answer decides what happens next. You'll write this script once you've seen both kinds of answer.
+
+Run `/hooks` to confirm the hook is registered. To narrow a tool hook to one command shape, add an `if` field beside `command`, such as `"if": "Bash(curl *)"`. But leave `if` off a secrets guardrail, or Monitor commands run with the secret still in them.
 
 ## Pick the event
 
-The event comes first because it decides what your hook can change. **Only a hook that runs before an action can stop it.** CLD Code has around 30 events; the ones you will use most:
+The event comes first, because it decides what your hook can change. **Only a hook that runs before an action can stop it.**
+
+CLD Code has around 30 events. These are the ones you'll use most:
 
 | Goal | Event | Fires |
 | --- | --- | --- |
@@ -62,11 +66,13 @@ The event comes first because it decides what your hook can change. **Only a hoo
 | See which instructions loaded | `InstructionsLoaded` | When a CLD.md or rule file loads |
 | Act around compaction | `PreCompact` / `PostCompact` | Before and after compaction |
 
-SessionStart also fires after compaction; use the `startup` matcher for fresh sessions only.
+SessionStart also fires after compaction. Use the `startup` matcher if you only want fresh sessions.
 
 ## Block with an exit code
 
-The simplest answer a script can give is its exit code:
+The simplest answer a script can give is its exit code. **To block, exit 2.**
+
+Exit 1 feels like an error, but it doesn't block — CLD runs the command anyway. That's the classic hook trap: a guardrail that "fails" with exit 1 waves everything through while looking like it works.
 
 | Exit code | What happens |
 | --- | --- |
@@ -74,20 +80,20 @@ The simplest answer a script can give is its exit code:
 | 2 | The action is blocked, on events that can block |
 | Anything else | The action goes ahead by default |
 
-**To block, exit 2.** Exit 1 feels like an error but does not block — CLD runs the command anyway. This is the classic hook trap: a guardrail that "fails" with exit 1 is a guardrail that waves everything through while looking like it works.
-
 What exit 2 does depends on the event:
 
-- **PreToolUse:** the tool call does not run; CLD reads your stderr as the reason, so write stderr as an instruction ("Do not push to main; open a pull request instead").
+- **PreToolUse:** the tool call doesn't run, and CLD reads your stderr as the reason. Write stderr as an instruction: "Do not push to main; open a pull request instead."
 - **Stop:** CLD keeps working and reads stderr, so say what remains to be done.
-- **PostToolUse:** the tool already ran, so nothing stops; CLD still reads stderr, which makes it a feedback channel, not a gate.
+- **PostToolUse:** the tool already ran, so nothing stops. CLD still reads stderr, which makes it a feedback channel, not a gate.
 - **SessionStart / Notification:** nothing is blocked. SessionStart shows stderr to you only; Notification ignores it.
 
-### The Stop-hook gap, and blocking with JSON
+Exit 2 has a gap on Stop and SubagentStop, though. If stdout is empty and stderr says `No such file` or `can't open`, CLD Code assumes your hook script itself is missing and lets CLD stop — even when those words came from a failing test.
 
-Exit 2 has a gap on Stop and SubagentStop. If stdout is empty and stderr says `No such file` or `can't open`, CLD Code assumes your hook script itself is missing and lets CLD stop — even when those words came from a failing test. A test gate that opens exactly when tests report missing files is worse than no gate, because you believe it is closed.
+A test gate that opens exactly when tests report missing files is worse than no gate, because you believe it's closed.
 
-So a Stop hook that runs tests should block with JSON instead: on failure, print `{"decision": "block", "reason": "..."}` and exit 0. Print nothing else to stdout — extra text or malformed JSON also lets CLD stop. To quote test output safely inside the reason, pipe the tail through `jq`, which handles escaping:
+So a Stop hook that runs tests should block with JSON instead. On failure, print `{"decision": "block", "reason": "..."}` and exit 0. Print nothing else to stdout — extra text or malformed JSON also lets CLD stop.
+
+To quote test output safely inside the reason, pipe the tail through `jq`, which handles the escaping:
 
 ```bash
 tail -n 50 test.log | jq -Rs '{decision: "block", reason: .}'
@@ -95,13 +101,13 @@ tail -n 50 test.log | jq -Rs '{decision: "block", reason: .}'
 
 ## Allow, deny, or ask with JSON
 
-An exit code can only block or not block. For a finer answer, a PreToolUse hook prints JSON and exits 0, with `permissionDecision` carrying the verdict:
+An exit code can only block or not block. For a finer answer, have a PreToolUse hook print JSON and exit 0. The `permissionDecision` field carries the verdict:
 
-- `allow` — let the call through without a prompt.
-- `deny` — stop the call, with a reason CLD reads.
-- `ask` — hand the decision to the user, showing the call.
+- `allow` lets the call through without a prompt.
+- `deny` stops the call, with a reason CLD reads.
+- `ask` hands the decision to you, showing the call.
 
-Denying with guidance looks like:
+This answer stops a push to main and tells CLD what to do instead:
 
 ```json
 {
@@ -113,11 +119,15 @@ Denying with guidance looks like:
 }
 ```
 
-JSON also lets you **rewrite** the call via `updatedInput`. Combined with `ask`, the user sees and approves the rewritten call; combined with `allow`, the rewritten call runs without a prompt. One rule is absolute: **`updatedInput` replaces the whole input object.** Any field you leave out is lost, so build it from the original input and modify only what you intend to change.
+JSON also lets you **rewrite** the call by adding `updatedInput`. Combined with `ask`, you see and approve the rewritten call. Combined with `allow`, the rewritten call runs without a prompt.
 
-## Build the guardrail: redacting secrets
+One rule is absolute: **`updatedInput` replaces the whole input object.** Any field you leave out is lost, so build it from the original input and modify only what you intend to change.
 
-Rewriting is what a secrets check needs: swapping a live key for a placeholder lets work continue without the secret executing. Save this as `.CLD/hooks/check-command.sh` (it needs `jq`; make it executable with `chmod +x`):
+## Build the guardrail
+
+Rewriting is what the secrets check needs. When CLD is about to run a command with a live key in it, you could deny the call — or swap the key for a placeholder, so work continues without the secret executing.
+
+Save this as `.CLD/hooks/redact-secrets.sh`, the script your settings file points to. It needs `jq`, and you make it executable with `chmod +x`:
 
 ```bash
 #!/bin/bash
@@ -132,19 +142,25 @@ jq 'if (.tool_input.command // "" | test("sk_live_\\w+")) then {
 } else empty end'
 ```
 
-The script reads the command from `tool_input.command` in the JSON on stdin. On a match it substitutes `REDACTED`, preserving every other input field by transforming `.tool_input` rather than constructing a fresh object. On no match it prints nothing, and the call proceeds as usual. It answers `ask` so you approve each rewritten command; answering `allow` would skip the prompt for every command the pattern matches, which is a trust decision to make consciously.
+The script reads the command from `tool_input.command` in the JSON on stdin. On a match, it substitutes `REDACTED`, preserving every other input field by transforming `.tool_input` rather than constructing a fresh object. On no match, it prints nothing, and the call proceeds as usual.
 
-### How hooks silently fail
+It answers `ask`, so you approve each rewritten command. Answering `allow` would skip the prompt for every command the pattern matches — a trust decision to make consciously.
 
-**A hook that fails usually does not block.** Wrong path, missing `jq`, script not executable — the call goes ahead with the key still in it, and nothing warns you. So test the guardrail deliberately: ask CLD to run `echo sk_live_test123` and confirm the approval prompt shows `REDACTED`. Then commit the script and the settings file together so your team gets both halves.
+**A hook that fails usually doesn't block.** Wrong path, missing `jq`, script not executable: the call goes ahead with the key still in it, and nothing warns you.
 
-You can configure a hook to block when it fails, but weigh the cost: that blocks every Bash and Monitor call for anyone who cannot run the script. Platform gaps compound this. On Windows outside WSL, a bash script cannot start, so the secret stays — and blocking-on-failure may not help either, because the `Bash|Monitor` matcher skips PowerShell, CLD's usual shell on Windows.
+So test the guardrail deliberately. Ask CLD to run `echo sk_live_test123` and confirm the approval prompt shows `REDACTED`. Then commit the script and the settings file together, so your team gets both halves.
 
-Finally, start sessions in the project's top folder: CLD Code does not search parent folders for `.CLD/settings.json`, so a session started in (or `/cd`-ed into) a subfolder can skip the hook silently.
+You can configure a hook to block when it fails, but weigh the cost: that blocks every Bash and Monitor call for anyone who can't run the script.
+
+Platform gaps compound this. On Windows outside WSL, a bash script can't start, so the secret stays — and blocking-on-failure may not help either, because the `Bash|Monitor` matcher skips PowerShell, CLD's usual shell on Windows.
+
+Finally, start sessions in the project's top folder. CLD Code doesn't search parent folders for `.CLD/settings.json`, so a session started in (or `/cd`-ed into) a subfolder can skip the hook silently, with the key still in the command and no warning.
 
 ## Keep context after a compact
 
-Hooks can also give CLD information. Compaction drops detail; a SessionStart hook with the `compact` matcher re-injects it — its printed plain text enters context after compaction (PostCompact's output does not). For example, uncommitted changes:
+Hooks can also give CLD information. Compaction drops detail, so CLD can lose track of your files.
+
+**To put that back, use SessionStart with the `compact` matcher.** Its printed plain text enters context after compaction; PostCompact's output doesn't. This hook lists your uncommitted changes:
 
 ```json
 {
@@ -159,7 +175,7 @@ Hooks can also give CLD information. Compaction drops detail; a SessionStart hoo
 }
 ```
 
-`UserPromptSubmit` and `UserPromptExpansion` add plain text to context the same way; most other events ignore printed text.
+`UserPromptSubmit` and `UserPromptExpansion` add plain text to context the same way. Most other events ignore printed text.
 
 ## Key takeaways
 

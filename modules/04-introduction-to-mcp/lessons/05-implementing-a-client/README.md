@@ -14,24 +14,27 @@ By the end of this lesson you should be able to:
 - Test the client standalone, then run the full application end to end.
 - Trace where the client is used in the application flow: tool discovery and tool execution.
 
-## Client, server, or both?
+So far you've built the server side. In this lesson you'll implement the client that lives inside your application, so your chatbot can discover and call the tools you defined.
 
-In most real projects you implement one side of MCP, not both. Either you are building an application that consumes capabilities, so you write a client and connect to servers other people maintain; or you are exposing a system's capabilities, so you write a server and other people's clients connect to it. This course builds both in one project purely so you can see how the halves fit together — the CLI chatbot contains the client, and `mcp_server.py` is the server it connects to.
+Here's a framing worth keeping first. In most real projects you implement one side of MCP, not both. Either you're building an application that consumes capabilities, so you write a client and connect to servers other people maintain; or you're exposing a system's capabilities, so you write a server and other people's clients connect to it.
 
-That framing is worth keeping when you scope real work. The skills overlap (you need to understand the protocol either way), but the deliverable is usually one side, and the other side is somebody else's maintained code.
+This course builds both in one project purely so you can see how the halves fit together — the CLI chatbot contains the client, and `mcp_server.py` is the server it connects to. The skills overlap, since you need to understand the protocol either way, but the deliverable is usually one side, and the other side is somebody else's maintained code.
 
-## The two components
+## Understanding the Client Architecture
 
-The client side of the project has two layers, and confusing them is the main source of early bewilderment:
+The client side of the project has two layers, and confusing them is the main source of early bewilderment.
 
-- **The client session** is provided by the MCP Python SDK. It is the actual connection to the server: it speaks the protocol, sends requests, and returns typed results. You do not write this; you use it.
-- **Your `MCPClient` class** is a thin wrapper you author around the session. Its job is ergonomics and lifecycle: present a small, convenient API to the rest of your application, and make sure the connection is cleaned up properly when you are done.
+**The client session** is provided by the MCP Python SDK. It is the actual connection to the server: it speaks the protocol, sends requests, and returns typed results. You don't write this; you use it.
 
-Why wrap at all? Because a session is a resource. Behind it sits a running server subprocess and open streams; if you never close them, you leak processes and hang on exit. Resource management like that is exactly the kind of detail that should be handled once, in one place, rather than remembered at every call site. So the wrapper is designed to be used as an async context manager: entering it establishes the connection, exiting it tears everything down, even if an exception intervenes. The rest of your application then just says "inside this block, I have a client."
+**Your `MCPClient` class** is a thin wrapper you author around the session. Its job is ergonomics and lifecycle: present a small, convenient API to the rest of your application, and make sure the connection is cleaned up properly when you're done.
 
-The wrapper also gives you a seam for growth. Later lessons add resource and prompt operations; they land as additional methods on this class, and the application code that consumes them stays clean.
+Why wrap at all? Because a session is a resource. Behind it sits a running server subprocess and open streams. If you never close them, you leak processes and hang on exit.
 
-## Where the client sits in the flow
+Resource management like that is exactly the kind of detail that should be handled once, in one place, rather than remembered at every call site. So the wrapper is designed to be used as an async context manager: entering it establishes the connection, exiting it tears everything down, even if an exception intervenes. The rest of your application then just says, "inside this block, I have a client."
+
+The wrapper also gives you a seam for growth. Later lessons add resource and prompt operations. They land as additional methods on this class, and the application code that consumes them stays clean.
+
+## How the Client Fits Into Our Application
 
 Recall the twelve-step flow from Lesson 2. Your CLI application touches the client at exactly two points:
 
@@ -40,9 +43,15 @@ Recall the twelve-step flow from Lesson 2. Your CLI application touches the clie
 
 Everything else — the conversation loop, rendering output, handling user input — is ordinary application code. The client's surface area is deliberately small, which is why two methods are enough to get the whole system working.
 
-## Implementing `list_tools()`
+Let's implement them.
 
-Open `mcp_client.py` in the project. The wrapper class skeleton, including session management, is provided; your job is to fill in the operations. The first is tool discovery:
+## Implementing Core Client Functions
+
+Open `mcp_client.py` in the project. The wrapper class skeleton, including session management, is provided. Your job is to fill in the operations.
+
+### List Tools
+
+The first operation is tool discovery:
 
 ```python
 async def list_tools(self) -> list[types.Tool]:
@@ -50,9 +59,15 @@ async def list_tools(self) -> list[types.Tool]:
     return response.tools
 ```
 
-Three things to notice. It is `async`, because talking to a server is I/O and the SDK is asynchronous throughout — your application code that calls this must `await` it. It delegates to the session's own `list_tools()` method, which performs the `ListToolsRequest`/`ListToolsResult` exchange from Lesson 2. And it unwraps the result, returning just the list of `Tool` objects — each carrying the name, description, and input schema your server advertised — rather than making callers dig through the response envelope. That unwrapping is the wrapper earning its keep: application code gets exactly what it needs to hand to CLD.
+Here are three things to notice.
 
-## Implementing `call_tool()`
+It is `async`, because talking to a server is I/O and the SDK is asynchronous throughout. Your application code that calls this must `await` it.
+
+It delegates to the session's own `list_tools()` method, which performs the `ListToolsRequest`/`ListToolsResult` exchange from Lesson 2.
+
+And it unwraps the result, returning just the list of `Tool` objects — each carrying the name, description, and input schema your server advertised — rather than making callers dig through the response envelope. That unwrapping is the wrapper earning its keep: application code gets exactly what it needs to hand to CLD.
+
+### Call Tool
 
 The second operation executes a tool:
 
@@ -63,13 +78,15 @@ async def call_tool(
     return await self.session().call_tool(tool_name, tool_input)
 ```
 
-The inputs come straight from CLD's tool-use response: the name of the tool it chose and the argument dictionary it produced. The wrapper passes both through to the session, which sends the `CallToolRequest` and awaits the `CallToolResult`. The full result object is returned to the caller, because the application needs to relay its content back to CLD as the tool result — and also to notice if the server reported an error, such as the unknown-document error your read tool raises.
+The inputs come straight from CLD's tool-use response: the name of the tool it chose and the argument dictionary it produced. The wrapper passes both through to the session, which sends the `CallToolRequest` and awaits the `CallToolResult`.
 
-Note the symmetry: discovery returns definitions, execution consumes a name plus arguments and returns a result. Those two shapes are the entire contract between your application and any MCP server, which is why this client would work unchanged against a completely different server.
+The full result object is returned to the caller, because the application needs to relay its content back to CLD as the tool result — and also to notice if the server reported an error, such as the unknown-document error your read tool raises.
 
-## Testing the client on its own
+Notice the symmetry. Discovery returns definitions; execution consumes a name plus arguments and returns a result. Those two shapes are the entire contract between your application and any MCP server, which is why this client would work unchanged against a completely different server.
 
-Before involving the full application, test the client in isolation. The bottom of `mcp_client.py` contains a small test harness; point it at one of your new methods and print what comes back:
+## Testing the Client
+
+Before involving the full application, test the client on its own. The bottom of `mcp_client.py` contains a small test harness. Point it at one of your new methods and print what comes back:
 
 ```python
 async with MCPClient(command="uv", args=["run", "mcp_server.py"]) as client:
@@ -80,15 +97,17 @@ async with MCPClient(command="uv", args=["run", "mcp_server.py"]) as client:
 
 The constructor takes the command that launches the server — here, `uv run mcp_server.py` — because over the stdio transport the client is responsible for spawning the server subprocess and speaking to it over its standard streams. The `async with` block is the lifecycle management in action: connect on entry, clean up on exit.
 
-Run the file directly:
+Now run the file directly:
 
 ```bash
 uv run mcp_client.py
 ```
 
-You should see your tool definitions printed, descriptions and input schemas included. Read that output critically — it is precisely what CLD will be shown. If a description is vague here, it will be vague to the model, and now is the cheapest time to fix it. If the command hangs or errors, the usual suspects are the server failing to start (test it in the Inspector first, per Lesson 4) or an environment problem with the launch command.
+You should see your tool definitions printed, descriptions and input schemas included. Read that output critically — it is precisely what CLD will be shown. If a description is vague here, it will be vague to the model, and now is the cheapest time to fix it.
 
-## Putting it together
+If the command hangs or errors, the usual suspects are the server failing to start — test it in the Inspector first, per Lesson 4 — or an environment problem with the launch command.
+
+## Putting It All Together
 
 With both methods implemented and verified, run the complete application:
 
@@ -96,7 +115,9 @@ With both methods implemented and verified, run the complete application:
 uv run main.py
 ```
 
-Ask it something that requires a document, for example: "What is the contents of the report.pdf document?" Behind the scenes, the flow from Lesson 2 executes for real:
+Ask it something that requires a document. For example: "What is the contents of the report.pdf document?"
+
+Behind the scenes, the flow from Lesson 2 executes for real:
 
 1. The application uses the client to fetch the available tools.
 2. It sends your question and those tool definitions to CLD.
@@ -104,7 +125,7 @@ Ask it something that requires a document, for example: "What is the contents of
 4. The application uses the client to execute that call on the server.
 5. The result returns to CLD, which composes the answer you see.
 
-Try a follow-up that requires the edit tool, and watch the same loop run again with a different tool. Then try asking about a document that does not exist, and observe how the server's error propagates back through the client to CLD, which should explain the problem rather than invent contents.
+Try a follow-up that requires the edit tool, and watch the same loop run again with a different tool. Then try asking about a document that doesn't exist, and observe how the server's error propagates back through the client to CLD, which should explain the problem rather than invent contents.
 
 ## Key takeaways
 

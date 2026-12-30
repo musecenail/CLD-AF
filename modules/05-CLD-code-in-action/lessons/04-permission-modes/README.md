@@ -14,9 +14,9 @@ By the end of this lesson you can:
 - Pair auto mode with a stop hook so intent and correctness are both guarded.
 - Choose don't ask for unattended runs and bypass permissions only inside isolation.
 
-## The six modes
+## The six permission modes
 
-A permission mode sets the baseline for a session: which actions CLD may take without asking, and which stop for your approval. The full set:
+A permission mode sets the baseline for your session: what CLD may do without asking, and what stops for your approval. Here's the full set, each drawing that line somewhere different:
 
 | Mode | What runs without asking | Reach for it when |
 | --- | --- | --- |
@@ -27,63 +27,89 @@ A permission mode sets the baseline for a session: which actions CLD may take wi
 | Don't ask | Reads in working directories and pre-approved tools; anything that would prompt is usually auto-denied | CI, scheduled scripts, overnight batches — no human to approve |
 | Bypass permissions | Prompts skipped (apart from a few actions no mode approves on its own) | Only inside an isolated container or VM |
 
-Two qualifications apply across the table. First, the mode is a baseline, not the whole policy: permission rules in your settings still allow or block specific tools on top of it, even in manual mode. Second, what a session loads can widen what runs — a mod, a skill, or a subagent carrying its own mode can let some actions proceed that the session mode alone would not. Keep that in mind before assuming a restrictive mode is airtight.
+Two qualifications apply across the whole table.
 
-Plan mode has a nuance worth knowing: when auto mode is available, plan mode's exploration commands are reviewed by auto's classifier, and approved ones run without prompting you. Research stays fluid while edits remain off the table.
+First, the mode is a baseline, not the whole policy. Permission rules in your settings still allow or block specific tools on top of it, even in manual mode.
+
+Second, what a session loads can widen what runs. A mod, a skill, or a subagent carrying its own mode can let some actions proceed that the session mode alone would not. Keep that in mind before you assume a restrictive mode is airtight.
+
+Plan mode has a nuance worth knowing, too. When auto mode is available, plan mode's exploration commands get reviewed by auto's classifier, and approved ones run without prompting you. Research stays fluid while edits remain off the table.
+
+And bypass deserves its warning up front. It skips permission prompts entirely, apart from a small set of actions no mode approves on its own — it's the equivalent of the dangerously-skip-permissions flag. Only run it inside an isolated container or virtual machine, where the blast radius of a mistake is the disposable environment itself. On a machine holding your credentials, your repos, and your production access, bypass removes the last checkpoint between a misunderstood instruction and an irreversible action.
 
 ## Cycling with shift-tab
 
-You do not need a command per mode. Shift-tab cycles through the everyday four: manual, accept edits, plan, and auto. An interactive terminal session starts in auto by default. The status bar at the bottom always shows the current mode, so a glance tells you how much leash CLD currently has — check it before a long run, not after a surprising one.
+You don't need a command for each mode. Press shift-tab to cycle through the everyday four: manual, accept edits, plan, and auto.
 
-Don't ask and bypass are deliberately outside the cycle; they are choices you make at launch for specific situations, not modes you drift into mid-session.
+An interactive terminal session starts in auto by default. The status bar at the bottom always shows which mode you're in, so a glance tells you how much leash CLD currently has. Check it before a long run, not after a surprising one.
+
+Don't ask and bypass sit deliberately outside the cycle. They're choices you make at launch for specific situations, not modes you drift into mid-session.
 
 ## How auto mode works
 
-Auto is the hands-off mode. CLD runs on its own, but before most actions execute, a separate classifier model reviews them. The classifier's job is to guard **intent**: it watches for moves that escalate beyond what you actually asked for.
+Auto is the hands-off mode. CLD runs on its own, but before most actions execute, a separate classifier model reviews them.
 
-The kind of thing it is designed to block:
+The classifier guards **intent**. It watches for moves that escalate beyond what you actually asked for.
+
+Here's the kind of thing it's designed to block:
 
 - Production deploys and database migrations.
 - Force pushing, or piping downloaded code straight into a shell.
 - Sending sensitive data to external endpoints.
 - Irreversibly destroying files that existed before the session.
 
-And it waves through everyday work: local edits in your project, installing dependencies from your lock file, read-only requests, and pushing to branches of the repository you are working in — including the default branch. The exception is a branch whose name marks it as a deploy target, such as `production` or `gh-pages`; a push there is judged on its own terms rather than waved through.
+And it waves through everyday work: local edits in your project, installing dependencies from your lock file, read-only requests, and pushing to branches of the repository you're working in — including the default branch.
 
-Note what this design implies: auto mode trusts that work inside your repo, on ordinary branches, is recoverable through git, and concentrates its scrutiny on actions that leave the repo, destroy pre-existing state, or touch production. Branch protection on your default branch remains your own responsibility if you want pushes there gated regardless.
+The exception is a branch whose name marks it as a deploy target, such as `production` or `gh-pages`. A push there gets judged on its own terms rather than waved through.
 
-## What the classifier cannot do
+Notice what this design implies. Auto mode trusts that work inside your repo, on ordinary branches, is recoverable through git. It concentrates its scrutiny on actions that leave the repo, destroy pre-existing state, or touch production.
 
-The classifier checks intent, not correctness. It will not catch whether the code works. Ask CLD to refactor authentication and it writes broken authentication: the classifier waves it through, because broken is not dangerous. Every action was within the scope you requested; the result is simply wrong.
+So branch protection on your default branch is still your own responsibility, if you want pushes there gated regardless.
 
-That is why auto mode pairs with a stop hook that runs your tests (Lesson 5):
+## What the classifier can't do
+
+The classifier checks intent, not correctness. It won't catch whether the code works.
+
+Ask CLD to refactor authentication and it writes broken authentication: the classifier waves it through, because broken isn't dangerous. Every action sat within the scope you requested. The result is simply wrong.
+
+That's why you pair auto mode with a stop hook that runs your tests (Lesson 5). The two work together:
 
 - Auto mode watches what CLD is *trying* to do, before most actions run.
 - The stop hook confirms the code actually works, after CLD tries to finish.
 
-One guards intent, the other guards correctness. Running auto without a correctness gate means the only review is yours, afterward, on work you did not watch. Auto mode's guardrails are also still evolving, so check the current documentation for the up-to-date block and allow lists rather than treating this lesson's examples as permanent.
+One guards intent, the other guards correctness. Run auto without a correctness gate and the only review is yours, afterward, on work you didn't watch.
+
+Auto mode's guardrails are also still evolving. Check the current documentation for the up-to-date block and allow lists rather than treating this lesson's examples as permanent.
 
 ## Don't ask, for unattended runs
 
-Don't ask is built for situations where no human is present to approve prompts: CI pipelines, scheduled scripts, overnight batches. CLD runs what needs no approval in manual mode (such as reads inside working directories) plus the tools you pre-approved; anything that would otherwise prompt is usually auto-denied instead of hanging the pipeline waiting for an answer nobody will give.
+Don't ask is built for situations where no human is around to approve prompts: CI pipelines, scheduled scripts, overnight batches.
 
-Launch it explicitly:
+CLD runs what needs no approval in manual mode, such as reads inside your working directories, plus the tools you pre-approved. Anything that would otherwise prompt is usually auto-denied, instead of hanging the pipeline waiting for an answer nobody will give.
+
+It isn't in the shift-tab cycle. Turn it on when you start CLD Code:
 
 ```bash
 CLD --permission-mode dontAsk
 ```
 
-Two caveats. First, the loaded-components qualification applies here too: an installed mod or a subagent with its own mode can still let some actions run, so audit what the session loads before relying on don't ask as a hard boundary. Second, cloud sessions ignore a `dontAsk` default set in your settings files — check how cloud scheduled tasks handle permission prompts before scheduling one, or your unattended job may behave differently than your local test suggested.
+Two caveats. First, the loaded-components qualification applies here too: an installed mod or a subagent with its own mode can still let some actions run. Audit what the session loads before you rely on don't ask as a hard boundary.
+
+Second, cloud sessions ignore a `dontAsk` default set in your settings files. Check how cloud scheduled tasks handle permission prompts before you schedule one, or your unattended job may behave differently than your local test suggested.
 
 Used well, don't ask plus a carefully pre-approved tool list is the permission shape of automation: the job can do exactly what you listed, and everything else fails closed instead of blocking forever.
 
-## Bypass permissions
+## Match the mode to the job
 
-Bypass skips permission prompts entirely, apart from a small set of actions no mode approves on its own; it is the equivalent of the dangerously-skip-permissions flag. The rule is absolute: only inside an isolated container or virtual machine, where the blast radius of a mistake is the disposable environment itself. On a machine with your credentials, your repos, and your production access, bypass removes the last checkpoint between a misunderstood instruction and an irreversible action.
+Choose deliberately, per task, based on supervision and reversibility. To sum it up:
 
-## Matching the mode to the job
+- **Manual or plan** when you're scoping, or the work is sensitive.
+- **Accept edits** when you're iterating and reviewing diffs yourself.
+- **Auto** is the hands-off mode: the classifier checks intent before most actions, and a stop hook checks correctness after.
+- **Don't ask** covers unattended pipelines where no one is there to approve.
+- **Bypass permissions** belongs only inside isolated containers and VMs.
 
-Choose deliberately, per task, based on supervision and reversibility. Manual or plan when you are scoping or the work is sensitive. Accept edits when you are iterating and reviewing diffs yourself. Auto when you want hands-off execution in a trusted repo — with a stop hook guarding correctness. Don't ask when nobody is there to approve. Bypass only in isolation. The mode is a statement about how much you trust the setup around CLD, not just CLD itself.
+Pick the mode that fits what you're doing, and let CLD run at that level. The mode is a statement about how much you trust the setup around CLD, not just CLD itself.
 
 ## Key takeaways
 

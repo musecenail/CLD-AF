@@ -15,28 +15,34 @@ By the end of this lesson you should be able to:
 - Test a prompt in the Inspector and verify the interpolated messages.
 - Judge which prompts belong on a server: specialized, domain-shaped workflows.
 
-## The third primitive
+Tools give CLD actions to choose. Resources give your application data to supply. Prompts are the third primitive: pre-built, high-quality instruction templates your server publishes, so your users do not have to write instructions from scratch.
 
-Tools are actions CLD chooses. Resources are data the application supplies. **Prompts** are the third primitive: pre-built, high-quality instruction templates that a server publishes for clients to use, instead of every user writing instructions from scratch.
+## Why Use Prompts?
 
-The key insight is that users *can* already ask for almost anything directly. "Reformat report.pdf in markdown" is a perfectly reasonable request and will get a decent result. But decent is not the ceiling. A server author can invest in a thoroughly tested, specialized version of that instruction — one that handles edge cases, encodes house style, and has been evaluated across many documents — and every user of every connected client inherits that quality for free. Prompts are how prompting expertise becomes infrastructure rather than folklore.
+Your users can already ask for almost anything directly. "Reformat report.pdf in markdown" is a reasonable request, and it will get a decent result.
 
-Control is the distinguishing feature again: a prompt is **user-controlled**. Nothing runs until a human deliberately invokes it. That makes prompts the right home for workflows a person should consciously start — formatting, summarizing, generating a report — as opposed to steps the model should improvise mid-task.
+Decent is not the ceiling. As the server author, you can invest in a thoroughly tested, specialized version of that instruction. You handle the edge cases, you encode the house style, and you evaluate it across many documents. Every user of every connected client then inherits that quality for free.
 
-## The `/format` command
+That is the point of prompts: prompting expertise becomes infrastructure, not folklore passed between users.
 
-The lesson's example adds a format command to the document server. From the user's seat, the workflow is:
+Control sets prompts apart, just as it did for the other primitives. A prompt is **user-controlled**. Nothing runs until a person deliberately invokes it.
 
-1. Type `/` and see the available commands.
-2. Select `format` and specify a document ID.
-3. CLD receives the server's pre-built prompt, reads the document, and reformats it.
-4. The result is clean markdown — headers, lists, tables where they help.
+So give prompts the workflows a person should consciously start, such as formatting, summarizing, or generating a report. Leave the steps CLD should improvise mid-task to tools.
 
-Note what the user did *not* do: write instructions, specify markdown conventions, or explain how to save the result. They named a workflow and a target. Everything else came from the template.
+## Building a Format Command
 
-## Defining the prompt
+Your example adds a format command to the document server. Put yourself in your user's seat:
 
-Prompts use the same decorator pattern as tools and resources. One extra import provides the message types:
+1. You type `/` and see the available commands.
+2. You select `format` and specify a document ID.
+3. CLD receives your server's pre-built prompt, reads the document, and reformats it.
+4. You get clean markdown back, with headers, lists, and tables where they help.
+
+Notice what you did not do. You wrote no instructions, specified no markdown conventions, and explained nothing about saving the result. You named a workflow and a target, and the template supplied everything else.
+
+## Defining Prompts
+
+You define a prompt with the same decorator pattern you used for tools and resources. One extra import gives you the message types:
 
 ```python
 from mcp.server.fastmcp.prompts import base
@@ -66,35 +72,54 @@ the final document text only, without commentary about what you changed.
     return [base.UserMessage(instructions)]
 ```
 
-Anatomy of the definition:
+Take the definition apart piece by piece.
 
-- **`name="format"`** is what users invoke — short, memorable, command-like. In the client it will surface as `/format`.
-- **`description`** tells users (and client UIs) what the command does, so they can choose it confidently from a list.
-- **Arguments** work exactly as in tools: typed parameters with `Field` descriptions become the prompt's declared inputs. Here there is one, the document ID.
-- **The return value** is a list of messages, here a single `base.UserMessage` containing the fully interpolated instructions. Those messages are what get sent to CLD when the prompt is invoked.
+Your `name="format"` is what users invoke, so keep it short, memorable, and command-like. In the client, it will surface as `/format`.
 
-Look at what the template text itself is doing, because this is where the expertise lives. It states the goal, delimits the interpolated argument in tags so the model cannot confuse the ID with surrounding instructions, prescribes a workflow (read first, then restructure, then save via the edit tool), sets quality criteria (headings at topic changes, lists for enumerations, tables only where tabular, preserve substance), and constrains the reply shape (final text only, no commentary). A user typing one line would specify almost none of that; the template specifies all of it, every time, identically.
+Your `description` tells users, and client interfaces, what the command does, so they can choose it confidently from a list.
 
-Also notice the composition: the prompt *directs tool use*. Prompts, tools, and resources are not alternatives competing for the same job — a prompt is a script that orchestrates the other primitives. The format workflow needs the read and edit tools from Lesson 3, and the template is what reliably sequences them.
+Your arguments work exactly as they did in tools. Typed parameters with `Field` descriptions become the prompt's declared inputs. Here you have one: the document ID.
 
-## Multi-message prompts
+Your return value is a list of messages, in this case a single `base.UserMessage` holding the fully interpolated instructions. Those messages are what get sent to CLD when someone invokes your prompt.
 
-Returning a list is not ceremony. A prompt can contain several messages, mixing user and assistant turns, to set up more elaborate conversation flows — for example, a user message stating the task, a canned assistant message establishing tone or format, and a follow-up user message with the specifics. Most prompts need only one user message, but the mechanism is there when a workflow benefits from a staged exchange. Whatever you return is sent to CLD as the conversation, so design it as you would design any conversation you were about to start.
+Now read your template text closely, because that is where your expertise lives. You state the goal. You delimit the interpolated argument in tags, so CLD cannot confuse the ID with the surrounding instructions. You prescribe a workflow: read first, restructure, then save with the edit tool. You set quality criteria, headings at topic changes, lists for enumerations, tables only where the content is tabular, and substance preserved. And you constrain the reply to the final text only, with no commentary.
 
-## Testing in the Inspector
+A user typing one line would specify almost none of that. Your template specifies all of it, every time, identically.
 
-Before users rely on a prompt, verify it in the Inspector (Lesson 4's workflow, now on the **Prompts** tab). Select the `format` prompt, supply a document ID, and the Inspector shows exactly which messages will be sent to CLD, with your argument interpolated into the template.
+Notice, too, that your prompt directs tool use. Prompts, tools, and resources do not compete for the same job. A prompt is a script that orchestrates the other primitives, and your format workflow relies on the read and edit tools from Lesson 3, sequenced reliably by the template.
 
-This preview catches the characteristic prompt bugs: a variable that did not interpolate, instructions that read ambiguously once a real ID is in place, formatting that collapses in transit. It also lets you read the final text with fresh eyes — the same text the model will receive — and judge whether *you* could follow it unambiguously. If you cannot, neither can CLD.
+### Multi-message prompts
 
-## Why prompts are worth publishing
+Returning a list is not ceremony. You can return several messages, mixing user and assistant turns, to stage a more elaborate conversation.
 
-- **Consistency.** Every invocation uses the same tested instructions, so results are reliable across users and occasions.
-- **Expertise.** Domain knowledge — house style, review criteria, report structure — is encoded once by the people who have it.
-- **Reusability.** Any client application connected to the server can offer the same commands; the workflow is not trapped in one product's UI.
-- **Maintenance.** Improve the prompt in one place and every client and user gets the improvement, with no client release required.
+For example, you might open with a user message stating the task, follow with a canned assistant message establishing tone or format, and close with a user message carrying the specifics.
 
-Prompts work best when they are specialized to the server's domain. A document server offers formatting, summarizing, and analyzing; a data-analysis server offers report generation and visualization. Generic prompts that could belong anywhere usually belong nowhere — the value comes from the server author's specific knowledge of the system and its workflows. The bar to aim for: prompts so well crafted and tested that users prefer them to writing their own instructions.
+Most prompts need only one user message, as yours does. Whatever you return is sent to CLD as the conversation, so design it as carefully as any conversation you were about to start.
+
+## Testing Your Prompts
+
+Verify your prompt in the Inspector before your users rely on it. Follow the workflow from Lesson 4, this time on the **Prompts** tab.
+
+Select the `format` prompt and supply a document ID. The Inspector shows you exactly which messages will be sent to CLD, with your argument interpolated into the template.
+
+That preview catches the characteristic prompt bugs: a variable that failed to interpolate, instructions that turn ambiguous around a real ID, or formatting that collapses in transit.
+
+Read the final text with fresh eyes, as CLD will receive it. If you could not follow it unambiguously, CLD cannot either.
+
+## Key Benefits
+
+Publish a prompt and you gain four things:
+
+- **Consistency.** Every invocation uses the same tested instructions, so your results stay reliable across users and occasions.
+- **Expertise.** You encode domain knowledge once, house style, review criteria, or report structure, from the people who actually have it.
+- **Reusability.** Any client connected to your server can offer the same commands. Your workflow is not trapped inside one product's interface.
+- **Maintenance.** You improve the prompt in one place, and every client and user gets the improvement, with no client release required.
+
+Aim your prompts at your server's domain, where they work best. A document server offers formatting, summarizing, and analyzing. A data-analysis server offers report generation and visualization.
+
+Generic prompts that could belong anywhere usually belong nowhere. Your value comes from your specific knowledge of the system and its workflows.
+
+Set your bar accordingly: craft and test prompts so well that your users prefer them to writing their own instructions.
 
 ## Key takeaways
 

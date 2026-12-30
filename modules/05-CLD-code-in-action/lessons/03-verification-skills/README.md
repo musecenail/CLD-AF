@@ -13,34 +13,28 @@ By the end of this lesson you can:
 - Use the rest of the skill folder — reference files and executable scripts — to keep `SKILL.md` lean.
 - Assign any given instruction to the right surface: CLD.md, a skill, or a hook.
 
-## The problem: checking depends on you remembering
+## Why a verification skill is the one to build first
 
-The default workflow for verifying CLD's work is fragile. CLD finishes a refactor, and then the checking depends on you remembering to ask: run the tests, show me the diff, prove nothing else changed. Ask every time and it works; skip once — because you were busy, or the summary sounded confident — and bad code slips through. A safety step that depends on human memory is not a safety step.
+Think about how checking usually goes. CLD finishes a refactor, and then the verification depends on you remembering to ask for it: run the tests, show me the diff, prove nothing else changed.
 
-A verification skill removes that dependency by packaging the check as a procedure CLD triggers on its own.
+Ask every time and it works. Skip once — you're busy, or the summary sounded confident — and bad code slips through. A safety step that depends on human memory isn't a safety step.
 
-## What a skill is
+A verification skill removes that dependency. You ask CLD to refactor something (or fix, or implement — any change). When the change is made, it matches the skill's description, so the skill fires on its own. From there it:
 
-A skill is a folder containing a `SKILL.md` file: a name, a description, and the procedure itself. The description is the trigger — CLD sees the descriptions of available skills, and when a task matches one, the skill's full instructions load and CLD follows them. Because only descriptions sit in context until a skill is needed, packaging many procedures costs very little; the heavy text loads on demand.
+- Runs the test suite.
+- Reads the diff.
+- Checks that no test was weakened just to make things pass.
+- Reports pass or fail, with the evidence attached.
 
-The rule of thumb for creating one: if you have typed the same multi-step instruction twice, that is a skill. Release checklists, migration recipes, pre-PR routines, incident runbooks — anything procedural and repeated qualifies.
+The whole flow runs without you asking. The description is the trigger, and once triggered, the skill walks the same steps every time.
 
-## The verification skill, step by step
+Pay attention to that third check. Green tests prove little if a test was quietly loosened until it passes no matter what the code does. An agent under pressure to make a suite pass can — without any malice — edit the assertion instead of fixing the bug.
 
-Build verification first, because it protects every other kind of work. The flow:
+So the skill reads the diff specifically for test weakening: deleted assertions, broadened matchers, skipped tests, snapshots regenerated without scrutiny. That closes the hole.
 
-1. You ask CLD to refactor something (or fix, or implement — any change).
-2. When the change is made, it matches the verification skill's description, so the skill fires without you asking.
-3. The skill runs the test suite.
-4. It reads the diff.
-5. It checks that no test was weakened just to make things pass.
-6. It reports pass or fail, with the evidence attached.
+Your definition of done changes with it. Done isn't "the code looks right" from reading the diff, and it isn't CLD's summary saying it works. Done is the gates actually run and observed, with results stated explicitly: which suites ran, what passed, what the diff touched, and whether any test changed.
 
-Step 5 is the one people forget and the one that matters most. Green tests prove little if a test was quietly loosened until it passes no matter what the code does. An agent under pressure to make a suite pass can — without any malice — edit the assertion instead of fixing the bug. Reading the diff specifically for test weakening (deleted assertions, broadened matchers, skipped tests, snapshots regenerated without scrutiny) closes that hole.
-
-The definition of done changes accordingly. Done is not "the code looks right" from reading the diff, and it is not CLD's summary saying it works. Done is the gates actually run and observed, with results stated explicitly: which suites ran, what passed, what the diff touched, and whether any test changed.
-
-A minimal skill skeleton looks like this:
+A minimal skeleton looks like this:
 
 ```markdown
 ---
@@ -64,18 +58,24 @@ description: Use after any code change, refactor, or bug fix, before
 
 The description does the triggering work, so write it to match the situations where the skill should fire, in the words those situations would use.
 
-## A skill folder holds more than instructions
+And verification is just the first example. The same shape carries any procedure your team repeats: a release checklist, a migration recipe, a pre-PR routine, an incident runbook. The rule of thumb: if you've typed the same multi-step instruction twice, that's a skill.
 
-`SKILL.md` is the entry point, not the whole skill. The folder around it can carry supporting material, and this is what makes skills practical for verification:
+Build verification first, though. It protects every other kind of work.
 
-- **Reference files.** Drop a `reference.md` beside `SKILL.md` with detailed material — the full gate list, environment quirks, how to read a particular report — and link to it from `SKILL.md`. CLD reads it only when it needs that depth, so the main file stays short and the detail is there when required.
-- **Scripts.** Put executable scripts in the folder, such as a `check.sh` that runs every gate in order. CLD executes scripts rather than loading their contents into context, so a skill can carry its own tooling: the exact commands, flags, and ordering your team standardized on, run identically every time instead of reconstructed from prose.
+## A skill folder can hold more than instructions
 
-The design principle: keep `SKILL.md` lean. It describes what to do and in what order. Side files hold the depth (reference material) and the tools (scripts). A bloated `SKILL.md` that tries to contain everything is harder to trigger correctly, harder to maintain, and spends context on detail most runs never need.
+A skill isn't just a single `SKILL.md` file. It's a folder, and the folder around that file can carry supporting material. That's what makes skills practical for verification.
+
+- **Reference files.** Drop a `reference.md` beside `SKILL.md` with the detailed material — the full gate list, environment quirks, how to read a particular report — and link to it from `SKILL.md`. CLD reads it only when it needs that depth, so your main file stays short and the detail is there when required.
+- **Scripts.** Put executable scripts in the folder too, like a `check.sh` that runs every gate in order. CLD executes scripts rather than loading their contents into context, so a skill can carry its own tooling: the exact commands, flags, and ordering your team standardized on, run identically every time instead of reconstructed from prose.
+
+The design principle is simple: keep `SKILL.md` lean. It describes what to do and in what order. Side files hold the depth (reference material) and the tools (scripts).
+
+A bloated `SKILL.md` that tries to contain everything is harder to trigger correctly, harder to maintain, and spends context on detail most runs never need.
 
 ## Which instruction surface owns which rule
 
-You now have three places to put instructions, and mixing them up is the common failure. The assignment rule:
+By now you've got three places to put instructions, and mixing them up is the common failure. Here's how to keep them straight:
 
 | Surface | Owns | Loads |
 | --- | --- | --- |
@@ -83,13 +83,21 @@ You now have three places to put instructions, and mixing them up is the common 
 | Skill | Procedures and reference material for a particular kind of task | When the task matches its description |
 | Hook | Rules CLD must not be able to skip | As code, at a defined event |
 
-The distinction between the first two is scope: always-on conventions versus task-specific procedures. Putting a long procedure in CLD.md taxes every session for something needed occasionally; putting an always-on convention in a skill means it only applies when the skill happens to trigger.
+The line between the first two is scope: always-on conventions versus task-specific procedures. Put a long procedure in CLD.md and you tax every session for something needed occasionally. Put an always-on convention in a skill and it only applies when the skill happens to trigger.
 
-The distinction between skills and hooks is enforcement. CLD.md and skills are both instructions CLD follows; a hook is code that actually runs. If skipping the rule is unacceptable — a security check, a forbidden command, a gate that must pass — it does not belong in either instruction surface. It belongs in a hook (Lesson 5). A verification skill makes checking automatic; a stop hook makes it unskippable. Mature setups use both: the skill for the rich procedure and evidence report, the hook as the floor that cannot be talked past.
+The line between skills and hooks is enforcement. CLD.md and skills are both instructions CLD follows. A hook is code that actually runs.
 
-## Sharing it with the team
+So if skipping a rule is unacceptable — a security check, a forbidden command, a gate that must pass — it doesn't belong in either instruction surface. It belongs in a hook (Lesson 5).
 
-Check the skill into the project's `.CLD/skills` directory. Now the whole team inherits the same move: everyone's changes get checked the same way, automatically, without anyone remembering to ask. Improvements to the skill — a new gate, a sharper test-weakening check — propagate to every session that pulls the repo. This is the same packaging instinct that Lesson 9 takes further with plugins, applied at repository scope.
+A verification skill makes checking automatic. A stop hook makes it unskippable. Mature setups use both: the skill for the rich procedure and evidence report, the hook as the floor that can't be talked past.
+
+## The recap
+
+A skill is a folder with a `SKILL.md` inside it: a name, a description that triggers it, and the procedure itself. Only the descriptions load into context until a skill is needed, so packaging every procedure you repeat costs very little.
+
+Start with verification. Build the skill and check it into your project's `.CLD/skills` directory. Now the whole team inherits the same move: everyone's changes get checked the same way, automatically, without anyone remembering to ask.
+
+Improvements propagate, too. A new gate or a sharper test-weakening check reaches every session that pulls the repo. It's the same packaging instinct Lesson 9 takes further with plugins, applied at repository scope.
 
 ## Key takeaways
 

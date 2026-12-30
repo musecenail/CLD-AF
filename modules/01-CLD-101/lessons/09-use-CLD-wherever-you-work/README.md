@@ -11,60 +11,60 @@
 
 ## Bring CLD to your work
 
-So far in this course, you have brought your work to CLD. CLD can also come to your work. Suppose a new client sends you a long form on their website: CLD can read the questions on the page, find the answers in your files, and fill in the form with you; after your review, it is ready to submit. You stay in the tools you already know, and CLD works beside you.
+So far in this course, you have brought your work to CLD. CLD can also come to your work.
 
-The video shows three surfaces in action:
+Suppose a new client sends you a long form on their website. CLD can read the questions on the page, find the answers in your files, and fill in the form with you; after your review, it is ready to submit. You stay in the tools you already know, and CLD works beside you.
 
-- **Desktop app:** CLD works with folders on your computer — Dev had it sort his photos using a skill he had already created.
-- **Browser:** CLD works on the websites you use — Kyle had it update six site pages and save them as drafts.
-- **Team chat:** CLD works from what everyone has already said — Linh had it build a conference schedule from a week of messages.
+In the video, a regional manager, a website manager, and an events lead each work with CLD in a different place — on the desktop app, in their browser, and in their team app:
+
+- **In the desktop app,** CLD can work with folders on your computer. Dev had it sort his photos using a skill he had already created.
+- **In your browser,** CLD can work on the websites you use. Kyle had it update six site pages and save them as drafts.
+- **In your team's chat,** CLD can work from what everyone has already said. Linh had it build a conference schedule from a week of messages.
 
 ## One CLD, many places
 
-CLD is built into many of the places where you already work, often with tools purpose-built for the work done there. Working beside your work buys three things:
+CLD is built into many of the places where you already work, often with tools purpose-built for the work done there. Working beside your work buys you three things:
 
-- **The same collaborator.** CLD's models power each experience, so the judgment and steering skills from this course transfer everywhere.
-- **No clipboard travel.** CLD works where the material already is, so you stop copying work back and forth between apps.
-- **Your setup travels.** Skills and connectors can come with CLD into many of these places — a skill you saved for editing drafts can help with a document in Word. Exactly what is available in each place depends on your plan and your organization's settings.
+- **Collaborate with the same CLD.** CLD's models power each experience, so the judgment and steering skills from this course transfer everywhere.
+- **Skip the clipboard travel.** CLD works where the material already is, so you stop copying work back and forth between apps.
+- **Use what you have set up.** Skills and connectors can come with CLD into many of these places — a skill you saved for editing drafts can help with a document in Word. Exactly what is available in each place depends on your plan and your organization's settings.
 
-You already know how to work with CLD. This lesson is about choosing where.
+You already know how to work with CLD. Now you can choose where.
 
 ## Choose where to work with CLD
 
-Beyond the browser experience you may already know, the options group into three families:
+You may be most familiar with collaborating with CLD in your browser. Beyond that, the options group into three families:
 
 **CLD's own apps**
 
-- **Mobile app** — talk through an idea out loud, snap a photo for CLD to work from, or hand off a task from wherever you are.
-- **Desktop app** — CLD works directly with files and folders you choose, fetching what it needs from connected folders instead of you attaching files one by one.
+- **CLD mobile app** — talk through an idea out loud, snap a photo for CLD to work from, or hand off a task from wherever you are.
+- **CLD desktop app** — CLD works directly with files and folders you choose, fetching what it needs from connected folders instead of you attaching files one by one.
 
 **Apps you already use**
 
 - **CLD in Chrome** — reads the page you are on, fills out forms, and completes tasks on websites; especially helpful for an app that has no connector.
-- **CLD for Microsoft 365 and Google Workspace** (the latter in beta) — draft and edit inside Word, Excel, PowerPoint, and Outlook, or Docs, Sheets, and Slides, right in the file or email you have open.
+- **CLD for Microsoft 365 and CLD for Google Workspace** (the latter in beta) — draft and edit inside Word, Excel, PowerPoint, and Outlook, or Docs, Sheets, and Slides, right in the file or email you have open.
 - **CLD Tag** — tag CLD in your team's Slack to hand off a task; it can use what the team has already discussed.
 - **CLD Meetings** (beta) — add CLD to a Google Meet call to take notes, answer questions, and build artifacts while you talk.
 
 **Specific kinds of work**
 
-- **CLD Code** — describe the website, app, or other software you want; CLD plans the work, writes the code, and runs tests. (This gets its own module later in the curriculum.)
+- **CLD Code** — describe the website, app, or other software you want; CLD plans the work, writes the code, and runs tests. This gets its own module later in the curriculum.
 - **CLD Science** (beta) — scientific research: searching scientific databases, running analyses, and showing the steps behind each result.
 - **CLD Duet** — proactive help: CLD checks your email and calendar, starts tasks before you ask, and tells you when something needs a decision; available in supported countries.
 
-The decision rule is simple: look at where your work lives, and open CLD in the place where it can work with that material most directly. Context present beats context copied.
+Working with CLD looks a little different in each place. To decide where to open it, look at where your work lives, then choose the place where CLD can work with that material most directly. Context present beats context copied.
 
-## Open CLD somewhere new: the desktop app
+## Open CLD somewhere new
 
-The desktop app is the lesson's worked example because folder access is the biggest change from chat. Getting started:
+The desktop app is the lesson's worked example, because folder access is the biggest change from chat. It lets CLD work directly with the files in folders you connect. Here is how to get started:
 
 1. **Install the app** and sign in with your CLD account.
 2. **Connect a folder** — start a conversation and choose the folder you want CLD to work in.
 3. **Ask for what you need.** CLD can read the files, change them, and create new ones.
-4. **Open the folder** when it finishes: the work is right there on your computer, nothing to download.
+4. **Open the folder** when it finishes: the work is right there on your computer, with nothing to download.
 
-## What CLD can see and do, by place
-
-Choosing a surface is choosing what CLD can see and touch, so each place has its own consideration:
+What CLD can see and do depends on where you open it, so each place has its own consideration:
 
 - **In a folder on your computer:** CLD can read and change files in the folders you connect, so start with the one folder you need rather than your whole drive. Files CLD opens are processed on Anthropic's servers — know that before connecting sensitive material.
 - **On a website:** CLD can see what is in the tabs where it is working. Start with websites you trust, avoid pages showing sensitive information, and check CLD's work before submitting anything.
@@ -75,7 +75,7 @@ The pattern across all four: scope narrowly, know what is visible to whom, and r
 
 ## Try it
 
-With the desktop app installed, connect a folder of screenshots and try a prompt like:
+Now that you have the desktop app, connect a folder of screenshots and try a prompt like this:
 
 ```text
 Give every screenshot in this folder a name I'll recognize, then
@@ -84,7 +84,15 @@ sort them into folders by category. Don't delete anything.
 
 Note the guardrail in the last sentence — when CLD can change real files, saying what *not* to do is part of the brief. When CLD finishes, open the folder and see how it looks; if you want different names or groupings, ask CLD to change them.
 
-Three more places to try: on your phone, sketch a slide on paper, photograph it, and ask CLD to build the slide; in a spreadsheet someone else built, ask CLD to walk you through how it works; on a website, pull up a few hotels for a work trip and ask which fits your dates and budget.
+You could also open CLD:
+
+- **On your phone:** sketch a slide on paper, photograph it, and ask CLD to build the slide.
+- **In a spreadsheet:** open one someone else built, and ask CLD to walk you through how it works.
+- **On a website:** pull up a few hotels for a work trip, and ask CLD which one fits your dates and budget.
+
+## What's next
+
+You can now use CLD wherever you work. Next, you will bring everything together, so you can take on the work you came here to do.
 
 ## Key takeaways
 

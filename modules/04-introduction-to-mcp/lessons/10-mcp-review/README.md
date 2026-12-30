@@ -13,9 +13,9 @@ By the end of this lesson you should be able to:
 - Apply a simple decision guide to choose the right primitive for a new capability.
 - Explain why the control distinction, not the data type, is the real dividing line.
 
-## The one idea to keep
+You have built a complete MCP server and client: tools the model calls, resources your application reads, and prompts your user invokes.
 
-You have built a complete MCP server and client: tools the model calls, resources the application reads, prompts the user invokes. The review lesson distills the whole course into a single organizing insight — **each primitive is controlled by a different part of your application stack**:
+This review distills the whole course into one organizing insight. Each primitive is controlled by a different part of your application stack:
 
 | Primitive | Controlled by | Serves |
 |-----------|---------------|--------|
@@ -23,52 +23,80 @@ You have built a complete MCP server and client: tools the model calls, resource
 | Resources | Your application code | The app's UI and context assembly |
 | Prompts | The user | The user's chosen workflows |
 
-Everything else — decorators, URIs, message types — is mechanics in service of that table. When you are designing a server and wondering how to expose some capability, the first question is not "what does it return?" but "who should decide when this happens?" The answer picks the primitive.
+Everything else you learned, decorators, URIs, and message types, is mechanics in service of that table.
 
-## Tools: model-controlled
+So when you design a server and wonder how to expose a capability, ask your first question in the right order. Not "what does it return?" but "who should decide when this happens?" Your answer picks the primitive.
 
-Tools are controlled entirely by CLD. The model reads the tool definitions your server advertises, decides during its reasoning whether a call is needed, chooses the tool and its arguments, and uses the result to continue the task. Your code's role is to execute faithfully and return results; the initiative is the model's.
+## Tools: Model-Controlled
 
-That makes tools the way to give CLD **new capabilities it can use autonomously** — abilities it reaches for when the task demands them, without a human scripting each step. The canonical illustration: ask CLD to calculate the square root of 3 using JavaScript, and it is CLD that decides to invoke a JavaScript execution tool to run the computation rather than estimating the answer itself. Nobody pressed a "calculate" button; the model recognized a job for a tool and used it.
+Tools are controlled entirely by CLD. The model reads the tool definitions your server advertises, decides during its reasoning whether a call is needed, chooses the tool and its arguments, and uses the result to continue the task.
 
-In the course project, the document read and edit tools played this role. When you asked about a document's contents, CLD chose the reader; when you asked for a change, it chose the editor — sequencing them itself when a task needed both. Design consequence: because the model is the decision-maker, tool names and descriptions are user interface for the model, and their clarity directly determines how reliably the capability gets used.
+Your code executes faithfully and returns results; the initiative belongs to the model.
 
-## Resources: app-controlled
+That makes tools your way to give CLD new capabilities it can use autonomously, without a human scripting each step.
 
-Resources are controlled by your application code. The app decides when to fetch resource data and what to do with it, and the two canonical uses are **populating UI** and **adding context to conversations**. CLD does not request resources and may not even know they exist; it simply finds the resulting context in front of it.
+Picture the canonical example. You ask CLD to calculate the square root of 3 using JavaScript. CLD decides to invoke a JavaScript execution tool and run the computation, rather than estimating the answer itself. Nobody pressed a "calculate" button. The model recognized a job for a tool and used it.
 
-The course project used resources both ways:
+Your course project worked the same way. When you asked about a document's contents, CLD chose the read tool. When you asked for a change, it chose the edit tool, sequencing the two itself when a task needed both.
 
-- **Autocomplete data.** When you typed `@`, application code read the document-list resource to populate the suggestion menu. That data served the interface, not the model — CLD never saw the list.
-- **Prompt augmentation.** When you mentioned a document, application code read its contents via the templated resource and injected them into the prompt, so CLD answered with the material already in context.
+Draw the design consequence: because the model is your decision-maker, your tool names and descriptions are user interface for the model. Their clarity directly determines how reliably CLD uses each capability.
 
-The same pattern appears in CLD's own interface in features like "Add from Google Drive": application code determines which documents to offer, fetches the chosen one's content, and injects it into the chat context. The user picks, the app fetches, the model reads. Whenever your application already knows what data is relevant — because the user pointed at it, or because the screen needs it — resources are the mechanism, and no tool-call round trip is spent.
+## Resources: App-Controlled
 
-## Prompts: user-controlled
+Resources are controlled by your application code. Your app decides when to fetch resource data and what to do with it.
 
-Prompts are triggered by user actions: a button click, a menu selection, a slash command. The user decides when a predefined workflow runs; the server supplies the tested instructions; CLD executes them, typically by orchestrating tools.
+You will use them in two canonical ways: populating your UI, and adding context to conversations. CLD does not request resources and may not even know they exist. It simply finds the resulting context in front of it.
 
-That makes prompts the primitive for **workflows users trigger on demand** — the recurring, well-understood jobs where consistency beats improvisation. In CLD's interface, the workflow buttons beneath the chat input are this idea made visible: predefined, optimized workflows a user can start with a single click instead of composing instructions. In the course project, `/format` played the same role in miniature: one command, one argument, and a carefully written template did the rest.
+Your course project used resources both ways:
 
-Design consequence: because a human starts the workflow, prompts should be discoverable and self-explanatory — names users recognize, descriptions that say what will happen — and the template should carry all the detail the user would otherwise have to supply.
+- **Autocomplete data.** When you typed `@`, your application code read the document-list resource to populate the suggestion menu. That data served your interface, not the model, and CLD never saw the list.
+- **Prompt augmentation.** When you mentioned a document, your application code read its contents through the templated resource and injected them into the prompt, so CLD answered with the material already in context.
 
-## Choosing the right primitive
+You can see the same pattern in CLD's own interface, in features like "Add from Google Drive." Application code determines which documents to offer, fetches the chosen one's content, and injects it into the chat context.
 
-The decision guide is three questions:
+Your user picks. Your app fetches. The model reads.
 
-- **Need to give CLD new capabilities?** → **Tools.** If the model should decide, in the flow of reasoning, that an action or lookup is required, expose it as a tool.
-- **Need to get data into your app, for UI or for context?** → **Resources.** If your code knows when the data is needed — rendering a menu, assembling a prompt — read it as a resource.
-- **Want predefined workflows users can trigger?** → **Prompts.** If a human should consciously start a known procedure, publish it as a prompt.
+Whenever your application already knows what data is relevant, resources are your mechanism, and you spend no tool-call round trip getting it in front of CLD.
 
-Worked checks against the course project: editing a document is an action CLD should sequence itself → tool. The document list for autocomplete is data the app needs to render UI → resource. Reformatting to markdown is a named workflow a user starts deliberately → prompt. Notice that the *same underlying system* (documents) legitimately appears in all three primitives; the primitive is chosen per capability, by controller, not per data source.
+## Prompts: User-Controlled
 
-Common misassignments to watch for: exposing everything as tools, which forces the model to discover context the app could have supplied and workflows the user should have triggered; and using prompts for steps the model should improvise, which turns flexible reasoning into a rigid script. If a capability feels awkward in its primitive, the controller question usually reveals why.
+Prompts are triggered by user actions: a button click, a menu selection, or a slash command.
 
-You can see all three working together in CLD's official interface: workflow buttons demonstrate prompts, the Google Drive integration shows resources, and code execution or calculation behind the scenes is tools. Three primitives, three controllers, one coherent system — that is the architecture you have now built a small version of yourself.
+Your user decides when a predefined workflow runs. Your server supplies the tested instructions. CLD executes them, typically by orchestrating tools.
 
-## Course recap
+That makes prompts your primitive for workflows users trigger on demand, the recurring, well-understood jobs where consistency beats improvisation.
 
-Across the ten lessons you have: seen why MCP exists (shifting integration burden into reusable servers); traced the client–server message flow and its transport independence; defined tools, resources, and prompts with SDK decorators; tested each in the Inspector; and implemented the client methods to list and call tools, read resources with MIME-aware handling, and list and retrieve prompts with interpolation. The final assessment follows this review in the Academy course.
+Look at CLD's interface and you will see this idea made visible in the workflow buttons beneath the chat input. Each is a predefined, optimized workflow your user can start with a single click, instead of composing instructions.
+
+Your course project had the same idea in miniature. `/format` was one command with one argument, and your carefully written template did the rest.
+
+Draw the design consequence here too. Because a human starts the workflow, make your prompts discoverable and self-explanatory, with names users recognize and descriptions that say what will happen. Let your template carry all the detail your user would otherwise have to supply.
+
+## Choosing the Right Primitive
+
+When you face a new capability, run it through three questions:
+
+- **Do you need to give CLD new capabilities?** Choose **tools**. If the model should decide, in the flow of reasoning, that an action or lookup is required, expose it as a tool.
+- **Do you need to get data into your app, for UI or for context?** Choose **resources**. If your code knows when the data is needed, rendering a menu or assembling a prompt, read it as a resource.
+- **Do you want predefined workflows users can trigger?** Choose **prompts**. If a human should consciously start a known procedure, publish it as a prompt.
+
+Check the guide against your course project. Editing a document is an action CLD should sequence itself, so it is a tool. The document list for autocomplete is data your app needs to render UI, so it is a resource. Reformatting to markdown is a named workflow your user starts deliberately, so it is a prompt.
+
+Notice that the same underlying system, your documents, legitimately appears in all three primitives. You choose per capability, by controller, not per data source.
+
+Watch for two common misassignments. If you expose everything as tools, you force the model to discover context your app could have supplied and workflows your user should have triggered. If you use prompts for steps the model should improvise, you turn flexible reasoning into a rigid script. When a capability feels awkward in its primitive, the controller question usually reveals why.
+
+You can see all three working together in CLD's official interface. Workflow buttons demonstrate prompts, the Google Drive integration shows resources, and code execution or calculation behind the scenes is tools.
+
+Three primitives, three controllers, one coherent system. That is the architecture you have now built a small version of yourself.
+
+### Course recap
+
+Across these ten lessons, you have seen why MCP exists, shifting the integration burden into reusable servers, and traced the client–server message flow and its transport independence.
+
+You defined tools, resources, and prompts with SDK decorators, tested each in the Inspector, and implemented the client methods to list and call tools, read resources with MIME-aware handling, and list and retrieve prompts with interpolation.
+
+The final assessment follows this review in the Academy course.
 
 ## Key takeaways
 

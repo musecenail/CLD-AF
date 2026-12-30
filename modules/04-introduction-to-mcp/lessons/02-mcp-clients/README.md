@@ -13,25 +13,29 @@ By the end of this lesson you should be able to:
 - Identify the core request/result message pairs for discovering and calling tools.
 - Walk through the complete flow of a user question, from your server to CLD to an external service and back, naming which component is responsible at each step.
 
-## The client's job
+If the MCP server is the adapter in front of an external system, the MCP **client** is your application's bridge to that adapter.
 
-If the MCP server is the adapter in front of an external system, the MCP **client** is your application's handle on that adapter. It lives inside your server (your backend), maintains the connection to one MCP server, and is your access point to everything that server provides. When your application code wants to know what tools exist or wants one executed, it asks the client; the client handles the message exchange and the protocol details so your application logic never has to.
+The client lives inside your server — your backend — and maintains the connection to one MCP server. It's your access point to everything that server provides. When your application code wants to know what tools exist, or wants one executed, it asks the client. The client handles the message exchange and the protocol details, so your application logic never has to.
 
-That division of labor is the point. Your code should think in terms of "give me the tool list" and "run this tool with these arguments." Framing messages, matching responses to requests, and speaking whatever transport connects the two processes — that is the client's problem, solved once by the SDK rather than re-solved in every application.
+That division of labor is the point. Your code should think in terms of "give me the tool list" and "run this tool with these arguments." Framing messages, matching responses to requests, and speaking whatever transport connects the two processes — that's the client's problem, solved once by the SDK rather than re-solved in every application.
 
-One structural consequence: because a client maintains a connection to a single server, an application connected to several servers runs several clients, one per server. Keeping those relationships separate is what lets a host connect to many independent systems without their capabilities, credentials, or failures bleeding into one another.
+Here's one structural consequence to keep in mind. Because a client maintains a connection to a single server, an application connected to several servers runs several clients, one per server. Keeping those relationships separate is what lets a host connect to many independent systems without their capabilities, credentials, or failures bleeding into one another.
 
-## Transport agnostic communication
+## Transport Agnostic Communication
 
-MCP is **transport agnostic**: the protocol defines the messages, not the pipe they travel through. The same client–server conversation can run over different transports depending on how the system is deployed.
+MCP is **transport agnostic**: the protocol defines the messages, not the pipe they travel through. The same client–server conversation can run over different transports, depending on how the system is deployed.
 
-The most common setup is also the simplest. Client and server run on the same machine, and the server is launched as a local subprocess; the two exchange messages over its **standard input and output** (stdio). There is no network, no port to open, and no separate service to deploy — the server's lifetime is tied to the application that spawned it. This is ideal for local capabilities: your files, a local database, a wrapped command-line tool, and it is how the project in this course runs.
+The most common setup is also the simplest. Client and server run on the same machine, and the server is launched as a local subprocess. The two exchange messages over its **standard input and output** — stdio.
 
-When the server needs to live elsewhere — shared by many users, holding credentials centrally, scaling independently — the same messages can travel over network transports instead, such as **HTTP** or **WebSockets**, among other network options. Nothing about the tools, prompts, or resources changes; only the plumbing does.
+There's no network, no port to open, and no separate service to deploy. The server's lifetime is tied to the application that spawned it. This is ideal for local capabilities: your files, a local database, a wrapped command-line tool. It's also how the project in this course runs.
 
-The practical lesson is to treat transport as a deployment decision, not a design decision. You choose stdio versus a network transport based on where the server should run and who should reach it, and the capabilities you build on top stay the same. (Network deployment does add concerns the local case avoids — authentication, sessions, scaling — but those belong to operating the server, not to the protocol conversation itself.)
+When the server needs to live elsewhere — shared by many users, holding credentials centrally, scaling independently — the same messages can travel over network transports instead, such as **HTTP** or **WebSockets**, among other network options. Nothing about the tools, prompts, or resources changes. Only the plumbing does.
 
-## The message types
+Here's the practical lesson: treat transport as a deployment decision, not a design decision. You choose stdio versus a network transport based on where the server should run and who should reach it, and the capabilities you build on top stay the same.
+
+Network deployment does add concerns the local case avoids — authentication, sessions, scaling. But those belong to operating the server, not to the protocol conversation itself.
+
+## MCP Message Types
 
 Once connected, client and server exchange message types defined by the MCP specification. For tools, two request/result pairs carry almost everything:
 
@@ -40,13 +44,17 @@ Once connected, client and server exchange message types defined by the MCP spec
 | `ListToolsRequest` → `ListToolsResult` | The client asks "what tools do you provide?" and the server replies with the list of available tools, including their names, descriptions, and argument schemas. |
 | `CallToolRequest` → `CallToolResult` | The client asks the server to run a specific tool with given arguments, and the server replies with the result of that execution. |
 
-The pattern generalizes: discovery first, then invocation. The client never has to know in advance what a server offers — it asks, receives machine-readable descriptions, and only then decides (via CLD) what to call. Equivalent list/read and list/get exchanges exist for resources and prompts, which later lessons cover; the rhythm is identical.
+The pattern generalizes: discovery first, then invocation. The client never has to know in advance what a server offers. It asks, receives machine-readable descriptions, and only then decides — via CLD — what to call.
 
-Notice also what is *not* in these messages: anything GitHub-specific, database-specific, or vendor-specific. The protocol vocabulary is small and generic, which is exactly why a client written once can talk to servers its author never anticipated.
+Equivalent list/read and list/get exchanges exist for resources and prompts, which later lessons cover. The rhythm is identical.
 
-## The complete flow, step by step
+Notice also what is *not* in these messages: anything GitHub-specific, database-specific, or vendor-specific. The protocol vocabulary is small and generic. That's exactly why a client written once can talk to servers its author never anticipated.
 
-Put the pieces together with a concrete question. A user of your chat application asks: "What repositories do I have?" Here is the full journey:
+## How It All Works Together
+
+Let's put the pieces together with a concrete question. A user of your chat application asks: "What repositories do I have?"
+
+Here's the full journey:
 
 1. **User query.** The question arrives at your server, the backend of your application.
 2. **Tool discovery begins.** Before your server can ask CLD anything useful, it needs to know which tools CLD may use, so it needs the tool list.
@@ -61,17 +69,21 @@ Put the pieces together with a concrete question. A user of your chat applicatio
 11. **Final response.** CLD composes the answer to the user using the repository data.
 12. **User gets the answer.** Your server delivers CLD's response to the interface.
 
-Twelve steps sounds like a lot, but look at how cleanly responsibility is divided. Your application owns the user experience and the conversation with CLD. CLD owns the decision about which tool to use. The MCP client owns protocol communication. The MCP server owns everything specific to GitHub. No component needs to understand another's internals — each only needs the interface in front of it.
+Twelve steps sounds like a lot, but look at how cleanly responsibility is divided. Your application owns the user experience and the conversation with CLD. CLD owns the decision about which tool to use. The MCP client owns protocol communication. The MCP server owns everything specific to GitHub.
 
-A few observations worth internalizing from this flow:
+No component needs to understand another's internals. Each only needs the interface in front of it.
 
-- **Discovery happens before the model is involved.** The tool definitions CLD sees came from the server at connection time, not from your codebase. Swap in a different server and CLD's available tools change with no code change on your side.
-- **Your server mediates everything.** CLD never talks to the MCP server directly, and the MCP server never talks to CLD. Your application is the conductor: it passes tool definitions to CLD, receives tool calls back, routes them through the client, and returns results. That mediation point is where you enforce policy — which servers are connected, which calls are allowed, what gets logged.
-- **The loop can repeat.** One question may need several tool calls in sequence; steps 6–10 simply iterate until CLD has enough to answer.
+Here are a few observations worth internalizing from this flow.
 
-## Why this mental model matters
+**Discovery happens before the model is involved.** The tool definitions CLD sees came from the server at connection time, not from your codebase. Swap in a different server and CLD's available tools change, with no code change on your side.
 
-Every later lesson plugs into this flow. Defining tools is about what shows up in the `ListToolsResult`. The Inspector is a way to perform the list/call exchanges by hand. Implementing a client is writing the code that performs steps 3–4 and 7–9 inside your own application. Resources and prompts add parallel exchanges alongside the tool ones. If you keep the twelve-step picture in mind, each new piece has an obvious place to sit.
+**Your server mediates everything.** CLD never talks to the MCP server directly, and the MCP server never talks to CLD. Your application is the conductor: it passes tool definitions to CLD, receives tool calls back, routes them through the client, and returns results. That mediation point is where you enforce policy — which servers are connected, which calls are allowed, what gets logged.
+
+**The loop can repeat.** One question may need several tool calls in sequence. Steps 6–10 simply iterate until CLD has enough to answer.
+
+Every later lesson plugs into this flow. Defining tools is about what shows up in the `ListToolsResult`. The Inspector is a way to perform the list/call exchanges by hand. Implementing a client is writing the code that performs steps 3–4 and 7–9 inside your own application. Resources and prompts add parallel exchanges alongside the tool ones.
+
+Keep the twelve-step picture in mind, and each new piece has an obvious place to sit.
 
 ## Key takeaways
 
