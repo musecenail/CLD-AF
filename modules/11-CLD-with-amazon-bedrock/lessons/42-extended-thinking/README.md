@@ -11,41 +11,64 @@
 - Enable thinking through Bedrock's Converse API and parse reasoning content.
 - Handle signatures and redacted thinking correctly in multi-turn conversations.
 
-## Reasoning before answering
+Extended thinking gives CLD time to reason through a complex problem before generating your final response — an internal monologue you can inspect step by step. For multi-step analysis and hard coding problems, that deliberation measurably improves accuracy.
 
-Extended thinking gives CLD a dedicated phase to work through a problem before producing its final answer — an internal monologue in which it decomposes the task, considers approaches, checks intermediate results, and only then writes the response. For multi-step analysis, hard coding problems, and questions where the first plausible answer is often wrong, that deliberation measurably improves accuracy.
+## How Extended Thinking Works
 
-With thinking enabled, a response contains two kinds of content instead of one:
+When you enable extended thinking, CLD's response includes two parts instead of one:
 
-- **Reasoning content** — a summary of how CLD approached the problem: what it broke down, what it weighed, how it reached its conclusion.
-- **Text content** — the final answer itself.
+- **Reasoning Content Part** — CLD's internal thinking process
+- **Text Part** — the final response you actually wanted
 
-The reasoning summary is genuinely useful beyond the accuracy gain. When a complex task goes wrong, reading how CLD framed the problem usually tells you whether the failure was missing information, a misread instruction, or a reasoning slip — three different fixes that look identical if you only see the final answer.
+Your reasoning content summarizes how CLD breaks down your problem and reaches its answer. That transparency helps you debug: when a task goes wrong, it usually shows whether you are missing information, CLD misread your instruction, or it made a reasoning slip — three different fixes that look identical from the final answer alone.
 
-## The trade-offs
+## Trade-offs to Consider
 
-Thinking is not free, in either sense:
+You get clear benefits, and you pay clear costs:
 
-- **Accuracy** improves on complex tasks — the reason to use it.
-- **Cost** rises because thinking tokens are billed like output tokens, and a hard problem can spend many thousands of them.
-- **Latency** rises because deliberation takes wall-clock time before the answer starts.
+- **Better accuracy** on complex tasks
+- **Higher cost** — you pay for all thinking tokens, billed like output tokens, and a hard problem can spend many thousands of them
+- **Increased latency** — thinking takes wall-clock time before your answer starts
 
-The decision rule is the same discipline the evaluation section taught: measure first. Optimize the prompt, run your evaluations, and only reach for extended thinking when accuracy is still short of what the task needs. If you cannot state the accuracy you require, you cannot tell whether thinking earns its cost — you are buying capability on vibes. Decide what good looks like, then let the eval judge.
+Your decision point is simple: use your evaluations. Optimize your prompt, run your evals, and only consider thinking when accuracy still falls short. If you cannot state the accuracy you require, you cannot tell whether it earns its cost. Decide what good looks like, then let your eval judge.
 
-## Adaptive vs. manual thinking, by model generation
+## The Signature System
 
-How you configure thinking depends on the model:
+You will notice a cryptographic signature attached to your reasoning content. It ensures you cannot modify the thinking text: when you include previous reasoning in a follow-up — which you should, especially around tool use — the signature verifies it was not tampered with. Treat reasoning blocks as opaque, store them, and pass them back verbatim; editing or truncating invalidates the signature.
 
-**Current models (CLD Opus 5, CLD Sonnet 5, and the 4.7+ generation)** use **adaptive thinking**, on by default: CLD decides per request how much reasoning the problem warrants. Simple questions return quickly with little deliberation; hard ones get more. There is no token budget to manage. Two controls matter:
+## Redacted Content
 
-- `display: "summarized"` — these models omit reasoning text unless asked; set this to receive the summary.
-- The **`effort`** parameter — soft guidance on how much thinking to allocate, replacing the old manual budget as the tuning knob.
+Sometimes safety systems flag CLD's thinking, and you receive a `redactedContent` field instead of readable text. It is encrypted, so you cannot read it, but it still works: pass it back in future conversations like normal reasoning and you lose no context. Your parser must handle both shapes without crashing.
 
-**CLD 4.5 models (Haiku 4.5, Sonnet 4.5, Opus 4.5) and earlier** do not support adaptive thinking. On them you enable thinking manually with a token budget: `{"type": "enabled", "budget_tokens": N}`, minimum 1024. Since this course's examples run on Haiku 4.5, the manual form is what the course code uses. Note the migration direction: manual budgets are deprecated on Opus 4.6 / Sonnet 4.6 and rejected with a 400 error on Opus 4.7 and later, including Opus 5 and Sonnet 5. New code targeting current models should use adaptive thinking with effort; manual budgets are legacy configuration for the 4.5 generation.
+## Implementation
 
-## Implementation on Bedrock
+On current CLD models, such as CLD Opus 5 and CLD Sonnet 5, thinking runs as **adaptive thinking** and is on by default: CLD decides how much reasoning each of your requests needs, with no token budget for you to manage. These models omit the reasoning text unless you ask for it, so set `display` to `summarized` to see it:
 
-With the Converse API, thinking settings travel in `additionalModelRequestFields`, since they are model-specific rather than part of the uniform Converse schema. My version of the course's chat helper, extended with a thinking switch:
+```python
+additional_model_fields["thinking"] = {
+    "type": "adaptive",
+    "display": "summarized",
+}
+```
+
+Your simple questions then come back quickly while harder ones get more reasoning. To guide allocation, combine adaptive thinking with the `effort` parameter — soft guidance that replaces the manual budget.
+
+Note that manual configuration is being phased out: `thinking.type: "enabled"` with `budget_tokens` is deprecated on CLD Opus 4.6 and Sonnet 4.6, and Opus 4.7 and later, including Opus 5 and Sonnet 5, reject it with a 400 error. Use `"adaptive"` with `effort` instead.
+
+### Models without adaptive thinking
+
+The CLD 4.5 models (CLD Haiku 4.5, CLD Sonnet 4.5, and CLD Opus 4.5) and earlier do not support adaptive thinking. Since this course runs on Haiku 4.5, its code uses the manual form: you enable thinking with a token budget:
+
+```python
+additional_model_fields["thinking"] = {
+    "type": "enabled",
+    "budget_tokens": thinking_budget,  # minimum 1024
+}
+```
+
+Your `thinking_budget` (minimum 1024) caps reasoning tokens; use evaluations to size it.
+
+On Bedrock, thinking settings travel in `additionalModelRequestFields`, because they are model-specific rather than part of the uniform Converse schema. Here is a chat helper with a thinking switch, calling Converse through boto3:
 
 ```python
 import boto3
@@ -60,8 +83,7 @@ def chat(messages, model_id, thinking=False, thinking_budget=2048,
         "inferenceConfig": {"maxTokens": max_tokens, "temperature": 1.0},
     }
     if thinking:
-        # CLD 4.5 generation: manual budget.
-        # Current models: {"type": "adaptive", "display": "summarized"}
+        # CLD 4.5: manual budget. Current models: adaptive, above.
         params["additionalModelRequestFields"] = {
             "thinking": {"type": "enabled",
                          "budget_tokens": thinking_budget}
@@ -81,26 +103,28 @@ for part in parts:
         print("ANSWER:", part["text"])
 ```
 
-The parsing change is the part that bites: code written for plain responses often assumes `content[0]` is the text. With thinking on, the first part is reasoning. Iterate the parts and dispatch on their type, as above, rather than indexing blindly. Also size `max_tokens` to cover thinking plus answer — the budget is spent inside the same output allowance.
+Watch your parsing: with thinking on, your first part is reasoning, not text, so delete any `content[0]["text"]` assumption and iterate parts by type. Size `max_tokens` for thinking plus answer.
 
-## Signatures and redacted thinking
+## Testing Your Implementation
 
-Two details of reasoning content matter for multi-turn work:
+Test both shapes your code will meet: normal reasoning content and redacted content. A special test string exists that forces CLD to return redacted content, so use it to verify your handling rather than discovering that case in production.
 
-**Signatures.** Reasoning text carries a cryptographic signature. If you pass CLD's previous reasoning back in a follow-up turn — which you should, so it keeps its train of thought, especially around tool use — the signature proves the thinking was not edited in between. Treat reasoning blocks as opaque: store them and return them verbatim. Rewriting, truncating, or "cleaning up" thinking text invalidates the signature and the request.
+Keep your decision data-driven: evaluate, optimize prompts, and only then add thinking if you need the accuracy.
 
-**Redacted content.** Occasionally safety systems flag the thinking itself. Instead of readable reasoning you receive a `redactedContent` field: encrypted bytes you cannot read but can pass back in later turns exactly like normal reasoning, preserving continuity. Your parser must handle both shapes — readable reasoning text with a signature, and redacted content — without crashing on either. The lesson notes a special test string exists that forces redacted output so you can verify your handling; use it in tests rather than discovering the case in production.
+## Practice: run adaptive thinking yourself
 
-## Practice: watch adaptive thinking decide
+Watch adaptive thinking decide for yourself. Haiku 4.5 does not support it, so on Haiku keep the manual budget; on a supporting model, swap in the adaptive setting above. Then send two requests through that configuration: a quick factual question you know the answer to, and a genuinely hard multi-step problem from your own work (with manual `budget_tokens` if your model lacks adaptive).
 
-The lesson's exercise: on a model that supports adaptive thinking, configure `{"type": "adaptive", "display": "summarized"}` (on Haiku 4.5, keep the manual budget) and send two requests through the identical configuration — a quick factual question whose answer you know, and a genuinely hard multi-step problem from your own work. Then check four things:
+### Check what the thinking did
 
-1. **Thinking engaged** — each response carries reasoning content plus text (or redacted content, which also proves thinking ran).
-2. **The reasoning is real** — it works on your question rather than restating it; this is the transparency you will debug with later.
-3. **Allocation differs** — the simple question returns fast with little reasoning; the hard one deliberates noticeably more. That contrast is adaptive thinking earning its name.
-4. **Cost is justified** — compare the hard answer against a no-thinking run. Seeing reasoning text appear proves nothing; your evaluations decide whether the setting stays.
+Setting the flag only proves your request was accepted. Check what the thinking actually did:
 
-The habit to keep: whenever you enable thinking on a new task, read the reasoning on a few representative requests and re-run evals before committing to it.
+1. **Confirm thinking engaged** — reasoning plus text, not text alone (or `redactedContent`, which also proves it ran).
+2. **Read the reasoning** — it should genuinely work on your question, not restate it.
+3. **Compare requests** — the simple one returns fast with little reasoning; the hard one deliberates more. That is adaptive allocation.
+4. **Weigh the cost** — compare against a no-thinking run; your evaluations, not the sight of reasoning text, judge whether it is better.
+
+Keep this habit: whenever you enable extended thinking on a new task, read the reasoning on a few representative requests and re-run your evaluations before deciding the setting stays.
 
 ## Key takeaways
 

@@ -11,47 +11,52 @@
 - Compute Reciprocal Rank Fusion (RRF) scores and explain the role of the constant k.
 - Explain why the design extends to additional retrievers.
 
-## One interface, two retrievers
+You have semantic search (vector embeddings) and lexical search (BM25) working independently. Your next step is to combine them into one pipeline, so you get the strengths of both in a single set of results.
 
-You now have two working search systems over the same chunks: a vector index that ranks by semantic similarity and a BM25 index that ranks by lexical match. Deliberately, they share an interface — `add_document()` to index a chunk, `search()` to get ranked results with scores. That symmetry makes the hybrid design almost mechanical: a `Retriever` coordinator that holds both indexes, fans each question out to each of them, and merges what comes back.
+## Building a Unified Interface
 
-Indexing writes to both stores; querying reads from both. Nothing upstream (chunking) or downstream (prompt assembly) changes. The only genuinely new problem is the merge.
+Your two indexes share nearly identical interfaces: each gives you `add_document()` to index a chunk and `search()` to get ranked results. That symmetry lets you wrap both in one `Retriever` class that coordinates between them.
 
-## Why you cannot just add the scores
+Think of your `Retriever` as the coordinator in the middle. When you use it, it:
 
-Each retriever's scores live on an incomparable scale. Vector search returns cosine distances around 0.7 for good matches, where *lower* is better. BM25 returns unbounded positive scores where *higher* is better, with magnitudes that depend on corpus statistics. Adding, averaging, or normalizing these numbers requires assumptions about their distributions that break whenever the corpus or query type shifts. A chunk scoring 0.71 in one system and 8.4 in the other has not told you anything combinable.
+- Takes in your user's question
+- Sends that question to both your `VectorIndex` and your `BM25Index`
+- Gathers the results that each system returns
+- Combines those results with a ranking algorithm
 
-The robust observation is that while scores are incomparable, **ranks** are not. "First in BM25, third in vector" is meaningful across systems. Reciprocal Rank Fusion builds the merged ranking purely from ranks.
+Nothing upstream (chunking) or downstream (prompt assembly) changes. Indexing writes to both stores and querying reads from both; the only new problem is the merge.
 
 ## Reciprocal Rank Fusion
 
-RRF scores each document by summing, over every ranking system that returned it, the reciprocal of its rank plus a constant:
+You cannot simply combine the scores, because each system scores differently. Vector search returns cosine distances around 0.7 for good matches, where lower is better; BM25 returns unbounded positive scores, where higher is better and magnitudes depend on corpus statistics. A chunk scoring 0.71 in one and 8.4 in the other tells you nothing combinable, and normalizing assumes distributions that break when your corpus or query type shifts.
+
+Ranks, though, are comparable: "first in BM25, third in vector" means something across systems. So you fuse ranks instead, using Reciprocal Rank Fusion (RRF).
+
+Try a small example. Suppose vector search ranks chunks [Section 2, Section 7, Section 6] and BM25 ranks them [Section 6, Section 2, Section 7]. You put each chunk's rank from both systems in one table, then score every chunk with:
 
 ```
 RRF_score(d) = Σ  1 / (k + rank_i(d))
 ```
 
-where `rank_i(d)` is document d's position (1-based) in system i's results, and `k` is a constant, conventionally 60. Documents absent from a system's results simply get no contribution from that system. Higher RRF score means more relevant.
+Here `rank_i(d)` is document `d`'s 1-based position in system `i`, and `k` is a constant — typically 60, though 1 makes the arithmetic clearer. A system that never returned a document contributes nothing. Higher score means more relevant.
 
-Worked example with k = 1 (chosen small so the arithmetic is visible; production uses 60). Suppose vector search ranks the chunks [Section 2, Section 7, Section 6] and BM25 ranks them [Section 6, Section 2, Section 7]:
+With `k = 1`, you calculate each chunk like this:
 
-| Chunk | Vector rank | BM25 rank | RRF score (k=1) |
-| --- | --- | --- | --- |
-| Section 2 | 1 | 2 | 1/2 + 1/3 = 0.833 |
-| Section 6 | 3 | 1 | 1/4 + 1/2 = 0.750 |
-| Section 7 | 2 | 3 | 1/3 + 1/4 = 0.583 |
+- Section 2: 1.0/(1+1) + 1.0/(1+2) = 0.833
+- Section 7: 1.0/(1+2) + 1.0/(1+3) = 0.583
+- Section 6: 1.0/(1+3) + 1.0/(1+1) = 0.750
 
-Merged ranking: Section 2, Section 6, Section 7. Notice what RRF rewards: Section 2 wins not by topping either list outright in a landslide, but by being near the top of *both*. Consensus across independent retrieval methods is strong evidence of relevance, and RRF is essentially a consensus counter with a preference for high ranks.
+Sorted by score, your merged ranking is Section 2, Section 6, Section 7. Notice why Section 2 wins: it tops neither list outright, but sits near the top of both. Consensus across independent methods is strong evidence of relevance, and RRF counts that consensus while favouring high ranks.
 
-The constant k controls how sharply top ranks dominate. With k = 1, rank 1 contributes 0.5 and rank 10 contributes ~0.09 — a steep drop. With k = 60, rank 1 contributes 1/61 ≈ 0.0164 and rank 10 contributes 1/70 ≈ 0.0143 — much flatter, so appearing in both lists at modest ranks can beat topping one list and missing the other. The conventional 60 comes from the original RRF research and works well broadly; it also means production RRF scores are small numbers like 0.0325, which surprises people the first time. Small is normal — only the ordering matters.
+`k` controls how sharply top ranks dominate. With `k = 1`, rank 1 contributes 0.5 and rank 10 about 0.09 — a steep drop. With `k = 60`, rank 1 contributes 1/61 ≈ 0.0164 and rank 10 1/70 ≈ 0.0143 — much flatter, so appearing in both lists at modest ranks can beat topping one and missing the other. The conventional 60 comes from the original RRF research. It also makes production scores small, like 0.0325; only the ordering matters.
 
 ## Implementation
 
-The Retriever is short because the indexes do the work. One adaptation is needed: the vector index searches by embedding, the BM25 index by raw text, so the coordinator embeds the query once and hands each index what it expects. (In the lesson's notebook both indexes accept the query text and the vector index embeds internally; either arrangement works if the interface is consistent.)
+Your `Retriever` stays short because the indexes do the work. One adaptation: the vector index searches by embedding and BM25 by raw text, so you embed the query once and hand each index what it expects. (You can instead pass query text to both and embed inside the vector index, if you keep the interface consistent.)
 
 ```python
 class Retriever:
-    """Hybrid search: fan out to every index, merge ranks with RRF."""
+    """Run every index, then fuse their rankings with RRF."""
 
     def __init__(self, vector_index, bm25_index, embed):
         self.vector_index = vector_index
@@ -72,28 +77,29 @@ class Retriever:
         fused = {}
         for ranking in rankings:
             for rank, payload in enumerate(ranking, start=1):
-                key = id(payload)
-                entry = fused.setdefault(key, [0.0, payload])
+                entry = fused.setdefault(id(payload), [0.0, payload])
                 entry[0] += 1.0 / (k_rrf + rank)
         merged = sorted(fused.values(), key=lambda e: e[0], reverse=True)
         return [(score, payload) for score, payload in merged[:k]]
 ```
 
-Design points worth copying:
+As you write your own version, copy these design points:
 
-- **Retrieve a pool larger than k from each system** (here 20, return 3). Fusion can only promote documents at least one system returned; a chunk ranked 8th by both systems may deserve a top-3 merged spot, but only if both lists were deep enough to include it.
-- **Deduplicate by identity.** The same chunk object arrives from both indexes; keying the fusion table by object identity (or a stable chunk ID in production, where payloads are copies) ensures its contributions accumulate instead of competing with itself.
-- **Validate inputs.** The lesson's implementation raises on no indexes, non-string queries, non-positive k, and negative k_rrf. Retrieval bugs are silent by nature; cheap assertions at the coordinator boundary are good hygiene.
+- **Retrieve a pool larger than `k`** (here 20, return 3). Fusion can only promote chunks at least one system returned; one ranked 8th by both may deserve a top-3 spot, but only if both lists are deep enough.
+- **Deduplicate by identity** (or a stable chunk ID in production, where payloads are copies), so a chunk's contributions accumulate instead of competing with itself.
+- **Validate inputs:** raise on no indexes, non-string queries, non-positive `k`, and negative `k_rrf`. Retrieval bugs are silent; cheap boundary checks help.
 
-## Testing on the incident query
+The key insight: RRF builds one ranking from how well each document does across all your systems, rather than trusting any single scoring method.
 
-Ask the hybrid retriever "what happened with INC-2023-Q4-011?" and the failure from Lesson 38 disappears. BM25 puts the chunks containing the incident ID at the top; vector search contributes topically related material; RRF consensus places the Cybersecurity Analysis section first (score ≈ 0.0325), followed by related engineering content (≈ 0.0320, ≈ 0.0308). The exact-match precision of lexical search and the conceptual reach of embeddings are both present in one ranked list.
+## Testing the Hybrid Approach
+
+Test it with "what happened with INC-2023-Q4-011?" — the query that tripped up pure vector search. BM25 puts chunks containing the incident ID on top, vector search adds topically related material, and RRF places the Cybersecurity Analysis section first (≈ 0.0325), followed by related engineering content (≈ 0.0320, ≈ 0.0308). You get lexical precision and embedding reach in one list.
 
 ## Extensibility
 
-Because every retriever implements the same two methods, adding a third — a different embedding model, a domain-specific search over titles or metadata, a graph-based retriever — is a matter of handing it to the coordinator. RRF generalizes to any number of rankings without new math. This modularity is the architectural payoff of the shared interface: retrieval quality becomes something you improve by adding and weighting signals, not by rewriting the pipeline.
+This design's payoff is modularity. Since every index implements `add_document()` and `search()`, you can add a different embedding model, a specialized domain or metadata search, or a graph retriever just by handing it to the coordinator; RRF generalizes to any number of rankings. Retrieval quality becomes something you improve by adding signals, not rewriting the pipeline.
 
-Weighted RRF is the natural next knob — multiply each system's contribution by a weight when you learn, from evaluation, that one retriever deserves more say on your corpus. As with everything in this section, let measured failures, not intuition, set those weights.
+Weighted RRF is your next knob — multiply a system's contribution by a weight when evaluation shows it deserves more say. Let measured failures, not intuition, set those weights. Combined this way, semantic understanding plus precise keyword matching should noticeably improve your retrieval accuracy.
 
 ## Key takeaways
 

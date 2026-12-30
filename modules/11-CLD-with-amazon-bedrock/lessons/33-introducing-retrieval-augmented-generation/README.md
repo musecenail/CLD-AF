@@ -11,35 +11,39 @@
 - Name the benefits RAG buys and the new complexity it introduces.
 - Decide when RAG is worth building and when a plain long prompt is the better tool.
 
-## The core idea
+Retrieval Augmented Generation (RAG) helps you answer questions about large documents without sending CLD the whole document every time. You break the document into smaller pieces ahead of time, then, for each question, you find the pieces that matter and put only those in the prompt. Instead of overwhelming CLD with an entire 800-page financial report, you hand it just the sections that bear on what was asked.
 
-Retrieval Augmented Generation (RAG) is a way of answering questions about material that is too big — or too numerous — to hand to CLD wholesale. Instead of sending an entire document on every request, you prepare the document in advance by cutting it into smaller pieces called chunks. When a question arrives, you search those pieces, pick the handful that actually bear on the question, and place only those into the prompt. CLD then answers from focused evidence rather than from a mountain of mostly irrelevant text.
+## The Problem with Large Documents
 
-Picture an 800-page annual financial report with sections on strategy, risk factors, financial statements, market data, and an auditor's opinion. A user asks what risks the company faces. The answer lives in one section, but CLD cannot use it until that section reaches the prompt. RAG is the machinery that finds that section and delivers it.
+Say you have a massive document and you want to ask CLD specific questions about it. You immediately hit a basic challenge: how do you get the right information to CLD without running into limits or hurting performance?
 
-## Option one: put everything in the prompt
+Picture a private financial report of 800-plus pages, with sections like Executive Summary, Risk Factors, and Future Outlook. Now ask, "What risk factors does this company have?" The answer is in there — but CLD can only help you if the relevant content actually reaches it.
 
-The simplest design extracts the document's full text and wraps it in the prompt, something like an instruction to answer from the enclosed report followed by the report itself. For short documents this is perfectly reasonable, and it has one real virtue: CLD sees everything, so nothing relevant can be missed by a search step.
+## Option 1: Include Everything in the Prompt
 
-At scale it breaks down in four ways:
+The straightforward approach is to extract all the text and stuff it into a single prompt: an instruction to answer the user's question about the financial document, followed by the whole report wrapped in `financial_document` tags.
 
-- **Hard limits.** Every model has a maximum input size. A sufficiently long document, or a collection of documents, simply does not fit.
-- **Diluted attention.** Even when the text fits, asking the model to sift through hundreds of pages to find the few relevant paragraphs makes answers less reliable.
-- **Cost.** You pay to process the entire document on every single question, including the 99% that had nothing to do with what was asked.
-- **Latency.** Bigger prompts take longer to process, so users wait longer for each answer.
+For short documents this works fine, and it has one real virtue: CLD sees everything, so a search step can't miss anything relevant. At scale, though, it runs into serious limitations:
 
-## Option two: chunk, retrieve, then prompt
+- Hard token limits mean very long documents simply won't fit
+- CLD gets less effective as prompts grow extremely long — asking it to sift hundreds of pages for a few relevant paragraphs makes answers less reliable
+- Bigger prompts cost more and take longer to process, and you pay that on every question, including for the 99% of the document that had nothing to do with what was asked
+- Performance degrades when there's too much information to work through
 
-RAG moves the work upfront. The flow has a preparation phase and a question phase:
+## Option 2: Break Documents into Chunks
 
-1. **Split** each document into chunks — by section, by size, or by some other strategy.
-2. **Store** those chunks somewhere searchable (later lessons cover embeddings and keyword indexes).
-3. When a question arrives, **search** the chunks and rank them by relevance to the question.
-4. **Assemble** a prompt containing the question plus only the top-ranked chunks, and send that to CLD.
+RAG takes a smarter approach. You preprocess the document into manageable pieces, then retrieve only the relevant chunks for each question.
 
-For the risk question, retrieval should surface the risk-factors chunk, and CLD answers from a few pages of on-topic material instead of 800 pages of everything. The prompt stays small no matter how large the underlying collection grows, because prompt size is governed by how many chunks you choose to include, not by the size of your corpus.
+Here's how it works:
 
-A minimal version of the final assembly step on Bedrock looks like this — retrieval itself is covered in the following lessons, so here `retrieve` is a placeholder for whatever search you build:
+1. Split the document into smaller chunks — Strategy Outlook, Risk Factors, Balance Sheet, and so on
+2. When a user asks a question, analyze what they're looking for
+3. Find the chunks most relevant to their question
+4. Include only those chunks in the prompt you send to CLD
+
+For a question about company risks, your system identifies and retrieves the "Risk Factors" chunk, so CLD gets focused, relevant context instead of the entire document. Notice what this does to your prompt size: it stays small no matter how large the underlying collection grows, because it's governed by how many chunks you choose to include, not by the size of your corpus.
+
+The final assembly step on Bedrock looks like this. Retrieval itself is covered in the following lessons, so here `retrieve` is a placeholder for whatever search you build:
 
 ```python
 import boto3, json
@@ -68,31 +72,36 @@ def answer(question, retrieve, k=4):
     return json.loads(resp["body"].read())["content"][0]["text"]
 ```
 
-Two details in that sketch matter more than they look. First, the instruction to answer only from the evidence (and to admit when it is missing) is what keeps a retrieval system honest — without it, CLD may fill gaps from its training knowledge and you lose the grounding you built RAG for. Second, wrapping each chunk in its own tag keeps sources distinguishable, which later makes citations and debugging much easier.
+Two details in that sketch matter more than they look. First, telling CLD to answer only from the evidence — and to say so when the evidence doesn't contain the answer — is what keeps your system honest. Without it, CLD may fill gaps from its training knowledge, and you lose the grounding you built RAG for. Second, wrapping each chunk in its own tag keeps your sources distinguishable, which makes citations and debugging much easier later.
 
-## What RAG buys you
+## Benefits of RAG
 
-- **Focus.** CLD reasons over material that is mostly relevant, which generally produces sharper answers than reasoning over an entire corpus.
-- **Scale.** The same design works for one huge document, a thousand documents, or a continuously growing collection, because retrieval — not prompt size — absorbs the growth.
-- **Speed and cost.** Small prompts process faster and bill fewer input tokens per question.
-- **Freshness.** Updating knowledge means re-indexing changed documents, not retraining anything. New documents become answerable as soon as they are chunked and indexed.
+- CLD can focus on only the most relevant content, which generally gives you sharper answers than reasoning over an entire corpus
+- It scales to very large documents and to multiple documents — retrieval absorbs the growth, not your prompt
+- It works across document collections, not just single files
+- Smaller prompts mean faster processing and lower costs
+- Updating your knowledge means re-indexing the documents that changed, not retraining anything. A new document becomes answerable as soon as you've chunked and indexed it
 
-## What RAG costs you
+## Challenges with RAG
 
-RAG is a system, not a prompt trick, and it introduces failure modes the simple approach does not have:
+RAG introduces complexity that you now have to manage:
 
-- **A preprocessing pipeline.** Documents must be extracted, cleaned, and chunked before they can be searched, and that pipeline must run again when documents change.
-- **A search mechanism.** Something has to decide which chunks are relevant. That decision — embeddings, keyword matching, or both — becomes a component you own and tune.
-- **Missing context.** Retrieval can return chunks that are relevant but incomplete: a paragraph that references a table on the previous page, or a definition established three sections earlier. If the needed context is not retrieved, CLD cannot use it, and a well-behaved system will say the evidence is insufficient rather than guess.
-- **Chunking choices.** Equal-size slices, section-based splits, and meaning-based splits all behave differently, and the right choice depends on your documents and questions. There is no universal winner; there is only what you have measured on your own material.
+- You need a preprocessing step to chunk your documents, and that pipeline has to run again whenever documents change
+- You need a search mechanism to find relevant chunks — embeddings, keyword matching, or both — and that decision becomes a component you own and tune
+- Retrieved chunks might not contain all the context you need: a paragraph that references a table on the previous page, or a definition established three sections earlier. If that context isn't retrieved, CLD can't use it
+- There are many ways to chunk text, and you have to figure out which approach works best for your material
 
-The deepest of these is the third. In the stuff-everything approach, the model's job is the only job. In RAG, answer quality is capped by retrieval quality: a perfect model given the wrong chunks produces a wrong or empty answer. Most RAG engineering effort therefore goes into chunking and search, not into the prompt.
+You can chunk by equal portions, by headers and sections, by semantic meaning, or by other strategies. Each approach has tradeoffs you'll need to evaluate for your specific use case.
 
-## When to use RAG — and when not to
+The deepest challenge is the missing-context one. With the stuff-everything approach, the model's job is the only job. With RAG, your answer quality is capped by your retrieval quality: a perfect model handed the wrong chunks still produces a wrong or empty answer. That's why most RAG engineering effort goes into chunking and search, not into the prompt.
 
-Reach for RAG when documents are large or numerous, when users ask specific questions that only touch part of the material, when many queries will be served against the same collection (so preprocessing amortizes), or when cost and latency per query matter.
+## When to Use RAG
 
-Skip it when the material comfortably fits in a prompt and questions are few. A single 30-page policy document asked about twice a day does not need an indexing pipeline; putting the document in the prompt — ideally with prompt caching, covered later in this section — is simpler and sees everything. The honest test is whether the overhead of chunking, indexing, and retrieval earns its keep for your application, or whether you are building infrastructure to avoid a prompt that would have worked.
+RAG shines when you're working with large documents or document collections where users ask specific questions that only require portions of the content. The preprocessing complexity pays off when you need to scale beyond what fits in a single prompt, when you want faster responses, when many queries will be served against the same collection so the preprocessing amortizes, or when you're managing costs across many queries.
+
+Skip it when your material comfortably fits in a prompt and questions are few. A single 30-page policy document asked about twice a day doesn't need an indexing pipeline — putting the document in the prompt, ideally with prompt caching (covered later in this section), is simpler and lets CLD see everything.
+
+The key is analyzing whether the technical overhead of chunking, search, and retrieval makes sense for your application. Sometimes the simple "dump everything in a prompt" approach works fine. Other times, RAG is what makes your system practical and performant.
 
 ## Key takeaways
 

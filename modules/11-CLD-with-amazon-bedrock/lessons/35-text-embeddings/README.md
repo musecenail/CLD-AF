@@ -11,27 +11,38 @@
 - Generate embeddings on Bedrock with Amazon Titan Embed Text.
 - Explain how similar embeddings make semantic search possible.
 
-## Retrieval is a search problem
+You've broken your document into chunks. Now you face the next step in your RAG pipeline: given a user's question, which of your thousands of chunks are the relevant ones? Let's treat that as what it is — a search problem — and see why the obvious solution lets you down.
 
-Once documents are chunked, the pipeline's central question is: given a user's question, which of the thousands of chunks are the relevant ones? This is a search problem, and the naive solution — match the question's keywords against chunk text — fails in instructive ways.
+## Finding Relevant Chunks
 
-Recall the report with medical and software sections. "How many bugs did engineers fix this year?" shares the word "bug" with the medical chunk, not with the software chunk that actually answers it. Keyword search ranks the wrong chunk first precisely because it matches words rather than meaning. The reverse failure is just as common: a user asks about "getting my money back" while the policy document says "refunds are issued within 30 days" — no shared keywords, perfect semantic match, invisible to keyword search.
+Your first instinct might be keyword matching, but deciding whether a chunk is "related" to a question takes more than shared words. You need some grasp of what both texts actually mean.
 
-What we need is a way to compare *meaning*: a representation of a chunk and a question such that things about the same topic land near each other, whatever words they use. That representation is the embedding, and search over embeddings is called semantic search.
+Remember the report with medical and software sections. Ask "How many bugs did engineers fix this year?" and the word "bug" appears in the medical chunk, not the software chunk that answers you. Keyword search ranks the wrong chunk first precisely because it matches words instead of meaning. You'll hit the reverse failure just as often: a user asks about "getting my money back" while your policy says "refunds are issued within 30 days" — no shared keywords, a perfect match in meaning, and completely invisible to keyword search.
 
-## What an embedding is
+So you need a way to compare meaning itself, so texts about the same topic land near each other whatever words they use. The most common solution is semantic search, built on text embeddings.
 
-A text embedding is a list of numbers — a vector — produced by an embedding model from a piece of text. Feed in a sentence, a paragraph, or a whole chunk; get back, typically, 1024 numbers, each between -1 and +1. The vector is a numerical fingerprint of what the text means.
+## What Are Text Embeddings?
 
-A helpful mental model: each position in the vector scores the text on some quality. One position might behave like "how happy is this text," another like "how much does this talk about oceans," another like formality, or driving, or fruit. Feed in "I'm very happy today," "That movie wasn't great," and "abcd," and each produces a different pattern of scores reflecting its content — the nonsense string producing something close to noise.
+A text embedding is a numerical representation of what a piece of text means — your way of turning words and sentences into something you can compute with. Here's the shape of it:
 
-The crucial caveat: nobody assigned those meanings. The embedding model learned its dimensions during training, and individual positions are not human-interpretable. You cannot open a vector, find the "oceans" coordinate, and reason about it. What you *can* rely on is the geometry the training produced: texts with similar meaning get similar vectors, and texts about different things get dissimilar ones. Embeddings are useful as coordinates, not as explanations.
+- You feed text into an embedding model.
+- You get back a long list of numbers, typically 1024 of them.
+- Each number scores your text on some quality.
+- The values fall between -1 and +1.
 
-## Generating embeddings on Bedrock
+Feed in a sentence, a paragraph, or a whole chunk, and you get a vector: a numerical fingerprint of the meaning. Try "I'm very happy today," "That movie wasn't great," and "abcd," and each produces a different pattern of scores reflecting its content — with the nonsense string landing somewhere close to noise.
 
-On Amazon Bedrock, the embedding model is Amazon Titan Embed Text (version 2 in the lesson; version 1 is an acceptable substitute for learning if v2 is unavailable in your region or account). You may need to request access to the model in the Bedrock console before the first call succeeds — model access is granted per model, per region.
+## Understanding the Numbers
 
-Embedding generation is an ordinary `invoke_model` call with a small JSON body:
+It's helpful to picture each position in the vector as scoring one aspect of your text. One might behave like "how happy is this," another like "how much does this talk about oceans," others like formality, driving, or fruit.
+
+Here's the crucial caveat, though: nobody assigned those meanings, and you don't actually know what any given position represents. The model learned its dimensions during training, and they aren't human-interpretable. You can't open a vector, find the "oceans" coordinate, and reason about it. What you *can* rely on is the geometry training produced: similar meanings get similar vectors, different topics get dissimilar ones. Treat embeddings as coordinates, not explanations.
+
+## Generating Embeddings with Code
+
+Let's generate some. On Amazon Bedrock you'll use Amazon Titan Embed Text — version 2 here, though version 1 works fine for learning if v2 isn't available in your region or account. You may first need to request access to the model in the Bedrock console; access is granted per model, per region.
+
+The call itself is an ordinary `invoke_model` with a small JSON body:
 
 ```python
 import boto3, json
@@ -57,19 +68,19 @@ vector = embed("Engineers fixed 412 bugs this year.")
 print(len(vector), vector[:5])   # 1024 numbers, each in [-1, 1]
 ```
 
-Three parameters deserve attention:
+Run that on a chunk and you get your 1024 numbers back. Three parameters deserve your attention:
 
-- **`inputText`** — the text to embed. In a RAG pipeline this is one chunk during indexing, and the user's question at query time. Both must go through the *same* model, or the vectors live in different spaces and comparisons are meaningless.
-- **`dimensions`** — how many numbers the vector has. 1024 is the full-size default. Smaller vectors are cheaper to store and faster to compare, at some cost in discrimination; it is a knob you tune with measurements, not taste.
-- **`normalize`** — scales the vector to unit length. With normalized vectors, comparing two embeddings reduces to a dot product (cosine similarity), which is the standard way to score semantic closeness: 1 means pointing the same direction (very similar meaning), 0 means unrelated, negative means opposite.
+- **`inputText`** — the text you embed: one chunk while indexing, the user's question at query time. Send both through the *same* model, or the vectors live in different spaces and your comparisons mean nothing.
+- **`dimensions`** — how many numbers your vector has. 1024 is the full-size default; smaller vectors cost less to store and compare faster, at some loss of discrimination. Tune it with measurements, not taste.
+- **`normalize`** — scales your vector to unit length. With normalized vectors, comparing two embeddings reduces to a dot product — cosine similarity, your standard closeness score: 1 means pointing the same direction (very similar meaning), 0 means unrelated, negative means opposite.
 
-Practical notes for real pipelines: embedding calls are billed per input token and are cheap relative to generation, but indexing a large corpus still means one call per chunk, so batch and parallelize ingestion rather than embedding sequentially in a request path. Also record which model and dimension produced your stored vectors — switching embedding models later means re-embedding the whole corpus, because old and new vectors are not comparable.
+Two practical notes before you index a real corpus. Embedding calls are billed per input token and cheap next to generation, but you still make one call per chunk, so batch and parallelize ingestion instead of embedding sequentially in a request path. And record which model and dimension produced your stored vectors: switch embedding models later and you'll re-embed everything, because old and new vectors aren't comparable.
 
-## Why embeddings make RAG work
+## Why Embeddings Matter for RAG
 
-The whole mechanism rests on one property: **similar texts produce similar vectors**. Embed the question, embed every chunk, and the chunks whose vectors lie closest to the question's vector are the ones about the same thing — even when they share no words with the question. "Bugs fixed by engineers" lands near the software section; "money back" lands near the refunds policy.
+Here's the property everything rests on: **similar texts produce similar vectors**. Embed the question, embed every chunk, and the chunks closest to the question's vector are the ones about the same thing — even with no words in common. "Bugs fixed by engineers" lands near the software section; "money back" lands near the refunds policy.
 
-This is what turns retrieval from string matching into meaning matching, and it is why semantic search outperforms keyword search for the fuzzy, paraphrased questions real users ask. It is not magic, though. Embeddings capture topical similarity, and topical similarity is not the same as containing the answer: a chunk *about* refunds in general may outrank the chunk with the specific 30-day figure. Exact identifiers — product codes, error numbers, names — are also weak spots, because meaning-based representation blurs precisely the literal details that matter. Later lessons add keyword search (BM25) and reranking to cover those gaps; embeddings are the foundation, not the whole building.
+That's what turns your retrieval from string matching into meaning matching, and why semantic search beats keyword search on the fuzzy, paraphrased questions real users ask you. Don't treat it as magic, though. Embeddings capture topical similarity, and being *about* refunds isn't the same as containing the answer — a general refunds chunk may outrank the one with your specific 30-day figure. Exact identifiers are another weak spot: product codes, error numbers, and names get blurred by a meaning-based representation, right where literal detail matters. Later lessons add keyword search (BM25) and reranking to cover those gaps. Embeddings are your foundation, not the whole building.
 
 ## Key takeaways
 

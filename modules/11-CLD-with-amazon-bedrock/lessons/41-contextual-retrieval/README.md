@@ -11,40 +11,55 @@
 - Handle documents too large to include whole in the contextualization prompt.
 - Judge when contextual retrieval earns its preprocessing cost.
 
-## The problem: orphaned chunks
+Contextual retrieval improves your RAG pipeline's accuracy by fixing a basic problem you create when you chunk: each chunk loses its connection to the document around it. A chunk might tell you "the limit was raised to 500" without saying which limit, in which policy, or from when. Another might discuss "the incident" without naming it, because the name appeared two sections earlier. Indexed on its own, that chunk is hard for you to retrieve — its embedding carries no signal about what it belongs to, and BM25 finds none of the terms your user would search — and hard to use even when you do retrieve it, because CLD receives a fragment with its frame missing.
 
-Chunking severs each piece of text from the document that gave it meaning. A chunk may say "the limit was raised to 500" without saying which limit, in which policy, effective when. Another may discuss "the incident" without naming it, because the name appeared two sections earlier. Indexed naked, such chunks are hard to retrieve — the embedding has no signal about what they belong to, and BM25 finds none of the terms a user would search — and hard to use even when retrieved, because CLD receives a fragment missing its frame.
+Your basic idea is simple. After you chunk your source document, you ask CLD to add context to each chunk before you store it in your retriever. That pre-processing step situates each chunk within the larger document, so the chunk becomes self-describing and search can match on both its own content and its place in the whole.
 
-Contextual retrieval fixes this at ingestion time: before a chunk is indexed, ask CLD to write a short snippet situating the chunk within its source document, then index the snippet together with the chunk. The chunk becomes self-describing. Search now matches on both the chunk's own content and its place in the larger whole.
+## How It Works
 
-## How it works
+For each chunk, you send CLD both the chunk and the original source document, with a prompt along these lines:
 
-For each chunk, prompt CLD with the source document and the chunk, asking for a brief context statement and nothing else. In your own phrasing, the prompt needs four ingredients: the task (situate this chunk for search retrieval), the document in delimited tags, the chunk in delimited tags, and an output constraint (only the snippet, no preamble — you are going to concatenate it programmatically, so chatter becomes pollution).
+```
+Write a brief snippet that situates the chunk below within its
+source document, to improve search retrieval of the chunk.
 
-CLD might produce something like: a note that this passage comes from a cross-disciplinary annual report, that it mentions incident INC-2023-Q4-011, and that the same incident is covered in the Cybersecurity Analysis section. Prepend that to the chunk and store the combined text — the *contextualized chunk* — in both the vector and BM25 indexes. Now a query naming the incident matches this chunk lexically even if the chunk itself only said "the incident," and its embedding reflects its topic and relationships, not just its local wording.
+Here is the source document:
+<document>
+{source_text}
+</document>
 
-A fuller example of generated context shows the kind of signal being added: which section of the report this is, what project it concerns, which sections precede and follow it, and how the document is organized overall. None of that was in the chunk; all of it helps retrieval place the chunk correctly.
+Here is the chunk to situate:
+<chunk>
+{text_chunk}
+</chunk>
 
-## Large documents: reduced context
+Reply with the snippet only, and nothing else.
+```
 
-The straightforward version sends the entire source document with every chunk — fine for a report, impossible for a book-length document, and wasteful even when possible. The reduced-context variant gives CLD a curated subset instead:
+Whatever phrasing you use, include four ingredients: the task (situate this chunk for search retrieval), your document in delimited tags, your chunk in delimited tags, and an output constraint. That last one matters because you will concatenate the reply programmatically, so any preamble becomes pollution in your index.
 
-- **The opening chunks** of the document, which typically carry the title, abstract, executive summary, and table of contents — the document's own description of itself.
-- **The chunks immediately preceding** the target chunk, which carry local context: what was just established, defined, or referred to.
+CLD might give you context noting that the passage comes from a report about a cross-discipline group, that it mentions incident INC-2023-Q4-011, and that the same incident is covered in the Cybersecurity Analysis section. You then combine that generated context with your original chunk text to create a contextualized chunk, and you store that combined text in both your vector and BM25 indexes. Now a query naming the incident matches this chunk lexically even if the chunk itself only said "the incident," and its embedding reflects its topic and relationships, not just its local wording.
 
-That combination — global frame plus local neighborhood — is usually enough for CLD to situate the chunk accurately, at a fraction of the prompt size. It also has a cost implication worth planning around: contextualization is one model call per chunk at ingestion. For a large corpus that is real money and time, which is why this is a preprocessing investment you make deliberately, ideally with a fast inexpensive model, and why prompt caching (Lesson 46) pairs naturally with it — the shared document context is exactly the kind of repeated prefix caching makes cheap.
+## Handling Large Documents
 
-## Implementation
+Sending your entire source document with every chunk works for a report, but not for a book-length document — and it is wasteful even when it fits. When your document is too large for a single prompt, give CLD a reduced set of context instead. For the chunk you are contextualizing, include:
 
-My implementation of the same design on Bedrock:
+- A few chunks from the start of your document, which often carry the title, abstract, executive summary, or table of contents — your document's own description of itself
+- The chunks immediately preceding your target chunk, which carry local context: what was just established, defined, or referred to
+
+That global frame plus local neighborhood is usually enough for CLD to situate your chunk accurately, at a fraction of the prompt size. Plan around the cost, too: you are making one model call per chunk at ingestion, which is real money and time on a large corpus. Use a fast, inexpensive model, and note that prompt caching (Lesson 46) pairs naturally here, because your shared document context is exactly the repeated prefix caching makes cheap.
+
+## Implementation Example
+
+Here is the same design implemented with boto3 on Bedrock. First, your function that asks CLD for the situating snippet and returns it prepended to the chunk:
 
 ```python
 import boto3, json
 
 bedrock = boto3.client("bedrock-runtime", region_name="us-east-1")
 
-def situate(chunk, context_text):
-    """Ask CLD for a short snippet placing `chunk` in its document."""
+def add_context(text_chunk, context_text):
+    """Ask CLD for a short snippet placing `text_chunk` in its document."""
     prompt = (
         "Write a brief snippet that situates the chunk below within its "
         "source document, to improve search retrieval of the chunk. "
@@ -52,7 +67,7 @@ def situate(chunk, context_text):
         "identifiers, or neighboring topics needed to understand it. "
         "Reply with the snippet only.\n\n"
         f"<document>\n{context_text}\n</document>\n\n"
-        f"<chunk>\n{chunk}\n</chunk>"
+        f"<chunk>\n{text_chunk}\n</chunk>"
     )
     resp = bedrock.invoke_model(
         modelId="anthropic.CLD-haiku-4-5-20251001-v1:0",
@@ -63,28 +78,31 @@ def situate(chunk, context_text):
         }),
     )
     snippet = json.loads(resp["body"].read())["content"][0]["text"].strip()
-    return f"{snippet}\n\n{chunk}"
-
-def contextualize_all(chunks, num_start=2, num_prev=2):
-    contextualized = []
-    for i, chunk in enumerate(chunks):
-        context_parts = chunks[:num_start] + chunks[max(0, i - num_prev):i]
-        context_text = "\n\n".join(context_parts)
-        contextualized.append(situate(chunk, context_text))
-    return contextualized
-
-# Then index the contextualized text in both retrievers:
-for text in contextualize_all(chunks):
-    retriever.add_document({"content": text})
+    return f"{snippet}\n\n{text_chunk}"
 ```
 
-Practical refinements: keep the original chunk text in the payload as well, so citations and display can show the source passage rather than the augmented version; cap snippet length via `max_tokens` and instruction, since a rambling context dilutes the chunk it was meant to clarify; and parallelize the per-chunk calls during ingestion, with retries, because a corpus-scale run will hit throttling.
+Then you loop through your chunks, building each one's reduced context from your opening chunks and its preceding chunks, and add the contextualized result to your retriever:
 
-## Expected results and when it pays
+```python
+num_start_chunks, num_prev_chunks = 2, 2
 
-On a simple document you may see little change — chunks that were already self-contained gain nothing. The gains appear as documents grow complex: cross-references between sections, shared entities and identifiers, terminology defined once and used throughout. Contextual retrieval is Anthropic's published technique for exactly this, and their reported results show substantial reductions in retrieval failure when combined with hybrid search and reranking — the three techniques in this section stack: contextual chunks improve what is indexed, hybrid search improves how it is found, reranking improves the final order.
+for i, chunk in enumerate(chunks):
+    context_parts = chunks[:min(num_start_chunks, len(chunks))]
+    context_parts += chunks[max(0, i - num_prev_chunks):i]
+    context = "\n\n".join(context_parts)
+    contextualized_chunk = add_context(chunk, context)
+    retriever.add_document({"content": contextualized_chunk})
+```
 
-The cost side is ingestion-time model calls, so the decision is economic as much as technical. For a static, high-value corpus queried often, contextualizing once is cheap insurance. For a fast-churning corpus where documents are replaced hourly, the repeated preprocessing cost needs justification from measured retrieval failures. As always in this section: build the baseline, observe where retrieval actually fails, and add the technique that addresses those failures.
+A few refinements are worth adding as you productionize this. Keep your original chunk text in the payload as well, so citations and display can show the source passage rather than the augmented version. Cap your snippet length through `max_tokens` and your instruction, since a rambling context dilutes the chunk it was meant to clarify. And parallelize your per-chunk calls during ingestion, with retries, because a corpus-scale run will hit throttling.
+
+## Expected Results
+
+Your generated context tells your retrieval system about document structure and relationships, not just content. CLD might describe a chunk as Section 2 of an annual interdisciplinary research review, covering software engineering work on stability issues in a named project, following the Methodology section and preceding Financial Analysis, in a report spanning ten research domains. None of that was in your chunk; all of it helps retrieval place the chunk correctly.
+
+Do not expect dramatic gains on simple documents — chunks that were already self-contained gain nothing. Contextual retrieval earns its keep as your documents grow complex, with cross-references between sections, shared entities and identifiers, and terminology defined once and used throughout. It is Anthropic's published technique for exactly this problem, and their reported results show substantial reductions in retrieval failure when you combine it with hybrid search and reranking. Your three techniques stack: contextual chunks improve what you index, hybrid search improves how you find it, and reranking improves the final order.
+
+Because your cost sits at ingestion time, your decision is economic as much as technical. For a static, high-value corpus you query often, contextualizing once is cheap insurance. For a fast-churning corpus replaced hourly, you need measured retrieval failures to justify the repeated preprocessing. As always in this section, build your baseline, observe where retrieval actually fails, and add the technique that addresses those failures.
 
 ## Key takeaways
 

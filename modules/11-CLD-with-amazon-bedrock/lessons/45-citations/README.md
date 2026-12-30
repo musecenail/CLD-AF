@@ -11,15 +11,15 @@
 - Parse a citation-bearing response: text parts plus citations content.
 - Describe what citation metadata contains and how applications should present it.
 
-## The trust problem
+When you ask CLD about a PDF, you run into a trust problem pretty quickly. The answer reads fluently, but you cannot tell from the prose alone whether CLD read the document carefully, blended in background knowledge, misread a table, or smoothed over an important qualification. For casual use you might shrug that off. In professional, academic, legal, or research work — where a wrong figure or an invented clause has real consequences — "the Al said so" is not provenance anyone should accept.
 
-A fluent summary of a PDF asks a lot of its reader. CLD might have read the document perfectly, or it might have blended in background knowledge, misread a table, or smoothed over a qualification — and from the answer alone you cannot tell. In casual use that uncertainty is tolerable. In professional, academic, legal, or research settings, where a wrong figure or an invented clause has consequences, "the Al said so" is not an acceptable provenance.
+Citations are how you fix that. Turn them on and CLD keeps track of which passages support each statement, then returns that mapping as structured data alongside the answer. Your response stops being a bare assertion and becomes a claim with receipts: here is what was said, here is the document, page, and exact text behind it, and you can go check for yourself.
 
-Citations close that gap. With citations enabled, CLD tracks which passages of your source documents support each statement it makes and returns that mapping as structured data alongside the answer. The response stops being an assertion and becomes a claim with receipts: here is what I said, here is the document, page, and exact text it came from — go check.
+If you have not already, download `earth.zip` from the Downloads section at the end of the lesson, unzip it, and place `earth.pdf` in the same folder as your code.
 
-## Enabling citations
+## Enabling Citations
 
-It is one parameter on the document part from the previous lesson: `"citations": {"enabled": True}`. Everything else — format, name, source bytes, your question as a text part — stays the same.
+You do not need a new request shape for this. Take the document part from the previous lesson and add one parameter to it:
 
 ```python
 import boto3
@@ -27,7 +27,7 @@ import boto3
 bedrock = boto3.client("bedrock-runtime", region_name="us-east-1")
 
 with open("./earth.pdf", "rb") as f:
-    file_bytes = f.read()
+    pdf_bytes = f.read()
 
 response = bedrock.converse(
     modelId="anthropic.CLD-haiku-4-5-20251001-v1:0",
@@ -37,7 +37,7 @@ response = bedrock.converse(
             {"document": {
                 "format": "pdf",
                 "name": "earth",
-                "source": {"bytes": file_bytes},
+                "source": {"bytes": pdf_bytes},
                 "citations": {"enabled": True},
             }},
             {"text": "How were Earth's atmosphere and oceans formed?"},
@@ -45,19 +45,20 @@ response = bedrock.converse(
     }],
     inferenceConfig={"maxTokens": 1024},
 )
+
 parts = response["output"]["message"]["content"]
 ```
 
-That single flag changes CLD's job: it must now ground its statements in identifiable passages of the document and report the grounding, rather than answering from a general impression of the text.
+The only new piece is `"citations": {"enabled": True}` inside the document dictionary. Everything else — format, name, source bytes, your question as a text part — stays exactly as it was. But that one flag changes CLD's job: instead of answering from a general impression of the text, it now has to ground its statements in identifiable passages and report that grounding back to you.
 
-## Reading a citation response
+## Understanding Citation Responses
 
-The response structure changes accordingly. Instead of a single text part, the content list interleaves:
+Expect the response to look different once citations are on. Rather than a single block of text, the content list interleaves two kinds of parts:
 
 - **Text parts** — the answer prose, broken into segments.
-- **Citations content parts** — structured records attached to the segments they support, identifying the source document, the page numbers where the evidence appears, and the exact cited text that influenced the statement.
+- **Citations content parts** — structured records attached to the segments they support, naming the source document, the page numbers where the evidence sits, and the exact cited text behind the statement.
 
-Your parser should walk the parts in order and keep text and its citations associated, rather than concatenating all text and discarding the rest — the association is the product. A typical rendering walks the segments, prints each claim, and appends a reference marker; clicking or expanding the marker shows the cited passage and page. Sketch of the extraction:
+As you write your parser, walk the parts in order and keep each piece of text associated with its citations. Do not just concatenate all the text and throw the rest away — that association is the whole product. A typical display prints each claim, appends a reference marker, and lets the reader expand the marker to see the quoted passage and its page. Here is a sketch of the extraction:
 
 ```python
 def render_with_citations(parts):
@@ -76,22 +77,22 @@ def render_with_citations(parts):
     return "".join(out)
 ```
 
-Exact field layout can vary by model and API version, so inspect a real response from your target model before hard-coding paths, and code defensively with `.get()` as above. The stable ideas are the ones that matter: statements arrive segmented, citations arrive attached to segments, and each citation names its document, pages, and quoted evidence.
+One caution before you hard-code those field paths: the exact layout can vary by model and API version. Print a real response from the model you plan to ship with, inspect it, and code defensively with `.get()` as above. The stable ideas are what matter — statements arrive segmented, citations arrive attached to those segments, and each citation names its document, its pages, and its quoted evidence.
 
-## Why citations matter
+## Why Citations Matter
 
-- **Verification.** A reader can jump to the cited page and confirm the claim in seconds. Checking becomes cheap enough that people actually do it.
-- **Confidence.** Knowing every statement is anchored to a passage changes how much weight users reasonably place on the answer.
-- **Transparency and auditability.** The path from source to statement is visible and recordable — essential where answers must be reviewed, logged, or defended.
-- **Accuracy.** Requiring CLD to cite encourages closer extraction from the document and less improvisation; a statement it cannot anchor is a statement it is less likely to make.
+You get several benefits at once when answers carry their sources:
 
-Together these turn CLD from a black box that opines about your documents into a research assistant that shows its work. That shift is often the difference between a demo and a tool a professional team is allowed to use.
+- **Verification** — your reader can jump to the cited page and confirm a claim in seconds. Checking becomes cheap enough that people actually do it.
+- **Confidence** — knowing every statement is anchored to a passage changes how much weight users can reasonably place on the answer.
+- **Transparency** — the path from source to statement stays visible and recordable, which is essential when answers must be reviewed, logged, or defended.
+- **Accuracy** — asking CLD to cite encourages closer extraction from the document and less improvisation; a statement it cannot anchor is one it is less likely to make.
 
-## Using citations well
+That is why this matters most in professional, academic, and research settings, where accuracy and attribution are not optional. Instead of treating CLD as a black box that opines about your documents, you get a research assistant that shows its work — often the difference between a demo and a tool a professional team is allowed to use.
 
-A few design habits make citations deliver their value. Present them inline with the claims they support, not as a bibliography dumped at the end — proximity is what makes verification effortless. Show the quoted passage, not just a page number, so users can judge support without opening the document. Treat an answer segment *without* citations as a signal: it may be general knowledge, synthesis across passages, or a gap — your UI can style it differently rather than letting it borrow credibility from neighboring cited claims. And when you send multiple documents, give each a distinct, meaningful `name`; that name is what citations report, so "earth" beats "doc1" for the human checking the reference.
+A few habits help you get full value from this. Show citations inline, next to the claims they support, rather than dumping a bibliography at the end; proximity is what makes verification effortless. Display the quoted passage, not just a page number, so readers can judge the support without opening the document. Treat a segment *without* citations as a signal worth surfacing — it may be general knowledge, synthesis across passages, or a gap — and consider styling it differently so it does not borrow credibility from neighboring cited claims. And when you send multiple documents, give each a distinct, meaningful `name`, because that name is what citations report back: "earth" helps the human checking the reference far more than "doc1" does.
 
-Citations also compose with the RAG pipeline from earlier in this section: retrieved chunks can be supplied as citable documents, so generated answers reference the exact chunks that grounded them. Whether the source is one PDF or a retrieved set, the principle is the same — every claim traceable to evidence the user can inspect.
+Citations also compose nicely with the RAG pipeline from earlier in this section. You can supply retrieved chunks as citable documents, so the generated answer points at the exact chunks that grounded it. Whether your source is one PDF or a retrieved set, the principle is the same: every claim traceable to evidence your user can inspect.
 
 ## Key takeaways
 

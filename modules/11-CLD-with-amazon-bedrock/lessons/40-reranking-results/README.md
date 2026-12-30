@@ -11,26 +11,25 @@
 - Use document IDs so CLD returns an ordering, not copied text.
 - Weigh reranking's accuracy gain against its latency and cost.
 
-## The remaining rough edge
+Your hybrid retrieval works well, but you will still see rough edges. When you search with specific terms or abbreviations, your results may not come back perfectly ordered. Ask "What did the eng team do with INC-2023-Q4-011?" and the cybersecurity section might come first, even though the software engineering section is the one that actually answers your question. RRF knows ranks, not intent — it cannot tell that "eng team" means the engineering department, or distinguish a section that mentions an incident from one that is about your question.
 
-Hybrid search with RRF gets the right chunks into the candidate set, but ordering within that set is still crude. RRF knows ranks, not intent. Ask "What did the eng team do with INC-2023-Q4-011?" and the cybersecurity section may still come first — it mentions the incident prominently — even though the question is about the *engineering team's* actions and the software engineering section is the one that answers it. Abbreviations ("eng team"), implied focus, and subtle distinctions between mentioning a thing and being about the thing are exactly what rank arithmetic cannot see.
+Your fix is a second, smarter ordering pass over a small candidate set. Let retrieval handle recall — getting the right chunks into a pool of, say, 10–30 — and let reranking handle precision, ordering that pool by real relevance.
 
-The fix is a second, smarter ordering pass over a small candidate set: **reranking**. Retrieval's job becomes recall — get the right chunks into a pool of, say, 10–30 — and the reranker's job becomes precision — order that pool by actual relevance to the question.
+## LLM-Based Re-ranking
 
-## LLM-based reranking
+You add re-ranking as a post-processing step after you merge your vector and BM25 results. The idea is simple: you take your search results and ask CLD to reorder them by relevance to your user's question. Here is how you run it:
 
-The lesson's reranker is CLD itself. The flow:
+- Run your hybrid search (vector + BM25) as usual, retrieving a pool larger than your final k
+- Merge the results with RRF, like before
+- Pass the merged results to a re-ranker function
+- Have the re-ranker send everything to CLD with a specific prompt
+- Take back CLD's reordered list and send the top k into your answer prompt
 
-1. Run hybrid search (vector + BM25, merged with RRF) as before, retrieving a pool larger than the final k.
-2. Pass the pool and the user's question to a reranker function.
-3. The reranker prompts CLD with the question and the candidate documents, asking for the most relevant ones in decreasing order of relevance.
-4. CLD returns the ordering; the top k go into the answer prompt.
+Why does this beat the scores that produced your pool? Because CLD reads your question and each chunk together, with full comprehension of both. Your embeddings compare a question vector against chunk vectors computed in isolation, and BM25 counts terms. CLD can see that a section describing the engineering team's response outranks one that merely logs the incident, and that a chunk answering a different question about the same incident is less relevant. Reading query and document together gives you fundamentally more information — which is also why you would never apply it to your whole corpus, and why it is exactly right for a shortlist.
 
-Why does this work better than the scores that produced the pool? Because CLD reads the question and each chunk *together*, with full comprehension of both. Embeddings compare a question vector to chunk vectors computed in isolation; BM25 counts terms. CLD can tell that "eng team" means the engineering department, that a section describing the team's response outranks a section that merely logs the incident, and that a chunk answering a different question about the same incident is less relevant. Cross-reading query and document is fundamentally more information than either first-stage method uses — which is also why it is too slow and expensive to apply to the whole corpus, and exactly right for a shortlist.
+## System Prompts
 
-## The reranking prompt
-
-Structure the prompt so the task is unambiguous: a role statement, the question in its own tags, the candidate documents each in their own tags, and a precise output instruction — return the N most relevant document IDs, in order, as JSON:
+You want your re-ranking prompt to be clear and specific. Give CLD your user's question and the documents that might be relevant, then ask for one simple thing: the most relevant documents, in order of decreasing relevance. Structure it so the task is unambiguous — a role statement, your question in its own tags, each candidate in its own tags, and a precise output instruction:
 
 ```
 You rank documents by relevance to a user's question.
@@ -51,13 +50,15 @@ Return the 3 most relevant document IDs in decreasing order of
 relevance, as JSON: {"document_ids": ["...", "...", "..."]}
 ```
 
-## Return IDs, not documents
+## Efficiency Considerations
 
-The efficiency trick is assigning each chunk a short unique ID before prompting and asking CLD to return only the ordered IDs — a response like `["7c2e", "a91f", "51n3"]`. The alternative, having CLD echo back the full text of the winning chunks, wastes output tokens, adds seconds of generation, and risks the model subtly altering the text it copies. IDs are fast, cheap, and exact: you map them back to your stored payloads, so the text that reaches the answer prompt is byte-identical to what you indexed. Stable chunk IDs are worth having anyway for citations and debugging; reranking is one more reason to mint them at ingestion.
+Do not ask CLD to return the full text chunks. You would wait while it copies large amounts of text, you would pay for those output tokens, and you would risk the model subtly altering what it copies. Instead, assign each chunk a short unique ID ahead of time and ask CLD to return just those IDs in the right order — a simple list like `["7c2e", "a91f", "51n3"]`.
+
+That is much faster and cheaper, and it is exact: you map the IDs back to your stored payloads, so the text reaching your answer prompt is byte-identical to what you indexed. Stable chunk IDs are worth minting at ingestion anyway, for citations and debugging; reranking gives you one more reason.
 
 ## Implementation
 
-Wire the reranker into the Retriever so callers get reranked results transparently. My version of the same design, calling CLD on Bedrock:
+You call your re-ranker automatically from your retriever, right after the initial hybrid search, so your callers get reranked results transparently. Here is the same design calling CLD on Bedrock with boto3:
 
 ```python
 import boto3, json
@@ -65,7 +66,7 @@ import boto3, json
 bedrock = boto3.client("bedrock-runtime", region_name="us-east-1")
 
 def rerank(candidates, query_text, k=3):
-    """candidates: list of payloads with 'id' and 'content'. Returns top-k payloads."""
+    """candidates: payloads with 'id' and 'content'. Returns top-k payloads."""
     docs_xml = "\n".join(
         f"<document><document_id>{d['id']}</document_id>"
         f"<document_content>{d['content']}</document_content></document>"
@@ -90,20 +91,19 @@ def rerank(candidates, query_text, k=3):
     ordered_ids = json.loads(text)["document_ids"]
     by_id = {d["id"]: d for d in candidates}
     ranked = [by_id[i] for i in ordered_ids if i in by_id]
-    # Fall back to retrieval order for anything the model omitted.
-    ranked += [d for d in candidates if d not in ranked]
+    ranked += [d for d in candidates if d not in ranked]  # fallback order
     return ranked[:k]
 ```
 
-Production hardening around this core: parse defensively (models occasionally wrap JSON in prose or code fences — a stop sequence or a tolerant extractor helps), validate returned IDs against the candidate set, and always have a fallback to the pre-rerank ordering so a reranker failure degrades quality instead of breaking search. A fast, inexpensive model is usually the right choice for reranking; the task is judgment over a shortlist, not deep generation, and it sits on the latency-critical path of every query.
+Harden this core before you rely on it. Parse defensively, because models occasionally wrap JSON in prose or code fences — a stop sequence or a tolerant extractor helps. Validate the returned IDs against your candidate set, and always fall back to your pre-rerank ordering, so a reranker failure degrades quality instead of breaking search. Pick a fast, inexpensive model: your task is judgment over a shortlist, not deep generation, and it sits on the latency-critical path of every query.
 
-Pool size is the main tuning knob. Too small and the right chunk may not be in the pool to promote; too large and the rerank prompt grows slow and costly, with more chances for the model to be distracted. Start with a pool of roughly 10–30 for a final k of 3–5 and measure.
+Pool size is your main tuning knob. Too small, and the right chunk may not be there to promote; too large, and your prompt grows slow and costly, with more chances to distract the model. Start around 10–30 candidates for a final k of 3–5, then measure.
 
-## Results and trade-offs
+## Results
 
-On the engineering-team query, reranking puts the software engineering section first, ahead of sections that merely mention the incident — the ordering now reflects what the question actually asks. That improvement generalizes: reranking is one of the highest-leverage quality upgrades in a RAG pipeline, which is why dedicated reranker models also exist as an alternative to prompting an LLM.
+Test your re-ranker on "What did the eng team do with INC-2023-Q4-011?" and you should see the software engineering section move to the top, ahead of sections that merely mention the incident. CLD understands your context: a question about the engineering team should prioritize that team's section. The improvement generalizes — reranking is one of the highest-leverage quality upgrades in a RAG pipeline, which is why dedicated reranker models also exist as an alternative to prompting an LLM.
 
-The costs are equally clear. Every query now pays an extra model call: added latency (the rerank prompt contains the whole pool, so input processing is substantial), added token cost, and one more component that can fail. Whether that trade is worth it depends on your latency budget and how much ordering quality matters — for a support assistant where the top chunk drives the answer, usually yes; for high-volume, latency-critical search, a smaller pool, a faster model, or a dedicated reranker may be the right shape. Measure answer quality with and without it on real queries before deciding.
+Your trade-off is clear, though. Every query now pays for an extra model call: added latency, since your prompt carries the whole pool; added token cost; and one more component that can fail. Whether it is worth it depends on your latency budget and how much ordering matters. For a support assistant where your top chunk drives the answer, usually yes; for high-volume, latency-critical search, you may prefer a smaller pool, a faster model, or a dedicated reranker. Measure answer quality with and without it on real queries before you decide.
 
 ## Key takeaways
 

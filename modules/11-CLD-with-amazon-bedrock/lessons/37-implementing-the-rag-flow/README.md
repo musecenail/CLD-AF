@@ -11,13 +11,13 @@
 - Explain why chunk text and metadata are stored alongside embeddings.
 - Read search results and distance scores to judge retrieval quality.
 
-## From diagram to code
+Before you start, download `report.zip` from the Downloads section at the end of the lesson, unzip it, and put `report.md` in the same folder as your code. The course notebooks aren't available on the Academy page, so you'll build this yourself.
 
-The previous lesson drew the pipeline; this one runs it. The implementation is deliberately small: a hand-rolled vector index instead of a managed database, the sample report as the corpus, and five steps that map directly onto the flow you already know. Building it from scratch once is worthwhile because every production vector database is doing the same operations with better data structures — once you have written the naive version, the managed services stop being magic.
+Let's turn the diagram from the last lesson into running code. You'll build a vector database from scratch and execute all five steps of the RAG workflow against the sample report. Building it once by hand is worth your time: every production vector database does these same operations with better data structures, and once you've written the naive version, the managed services stop looking like magic.
 
-## A minimal vector index
+## Setting Up the Vector Database
 
-The index needs three abilities: accept a vector plus its payload, and given a query vector return the nearest payloads with their distances. With normalized embeddings, cosine distance is `1 − dot product`, so search is a dot product against every stored vector, sorted ascending:
+Your store is a small custom class — call it `VectorIndex` — that holds embeddings and runs similarity searches over them. It needs to accept a vector plus its payload, and, given a query vector, return the nearest payloads with their distances. With normalized embeddings, cosine distance is `1 − dot product`, so your search is a dot product against every stored vector, sorted ascending:
 
 ```python
 import math
@@ -42,11 +42,13 @@ class VectorIndex:
         return scored[:k]
 ```
 
-This is a brute-force linear scan: fine for a report, hopeless for a million chunks, which is exactly the gap real vector databases fill with approximate nearest-neighbor indexes. The interface, though, is the same one you will use against OpenSearch, pgvector, or a Knowledge Base — add vectors with payloads, query by vector, get ranked payloads with scores.
+That's a brute-force linear scan: fine for a report, hopeless for a million chunks — exactly the gap real vector databases fill with approximate nearest-neighbor indexes. The interface, though, is the one you'll use against OpenSearch, pgvector, or a Knowledge Base: add vectors with payloads, query by vector, get ranked payloads with scores.
 
-## Step 1: Chunk the document by section
+## The Five-Step RAG Implementation
 
-Load the report and apply the section-based chunker from Lesson 34 — the report is Markdown with clear headers, so structure-based splitting gives coherent, topic-pure chunks:
+### Step 1: Chunk the Text by Section
+
+First, load your document and apply the section-based chunker from Lesson 34. The report is Markdown with clear headers, so structure-based splitting gives you coherent, topic-pure chunks:
 
 ```python
 with open("./report.md") as f:
@@ -56,21 +58,21 @@ chunks = chunk_by_section(report_text)
 print(len(chunks), "chunks")
 ```
 
-Sanity-check this step before spending money on embeddings: print the chunk count and the first line of each chunk. If sections merged or shattered, every later step inherits the damage.
+Sanity-check before you spend money on embeddings: print the chunk count and the first line of each chunk. If sections merged or shattered, every later step inherits the damage.
 
-## Step 2: Embed every chunk
+### Step 2: Generate Embeddings for Each Chunk
 
-Embed each chunk with Titan Embed Text, reusing the helper from Lesson 35:
+Next, embed every chunk with Titan Embed Text, reusing your helper from Lesson 35:
 
 ```python
 embeddings = [embed(chunk) for chunk in chunks]
 ```
 
-This is one API call per chunk, so it takes noticeable time even for a small report, and it is the step that costs money during indexing. Two production habits to form now: parallelize ingestion (independent calls should not run sequentially), and cache embeddings keyed by a hash of the chunk text, so re-indexing an unchanged document does not re-pay for identical vectors.
+That's one API call per chunk, so expect it to take noticeable time even for a small report — and it's the step that costs you money during indexing. Form two production habits now: parallelize ingestion, since independent calls shouldn't run sequentially, and cache embeddings keyed by a hash of the chunk text, so re-indexing an unchanged document doesn't re-pay for identical vectors.
 
-## Step 3: Store vectors with their text
+### Step 3: Store Embeddings in the Vector Database
 
-Populate the index, pairing each embedding with a payload dictionary holding the chunk's original text:
+Now create your store and populate it, pairing each embedding with a payload holding the chunk's original text:
 
 ```python
 index = VectorIndex()
@@ -78,37 +80,49 @@ for vector, chunk in zip(embeddings, chunks):
     index.add(vector, {"content": chunk})
 ```
 
-Storing the text beside the vector is the design decision that makes the system usable. A search that returns only arrays of numbers tells you *that* something matched but not *what* — and what you actually need is the passage to put in CLD's prompt. In production payloads you would also store provenance: source document, section title, page or offset, last-modified time. Provenance is what later enables citations, freshness filtering, and debugging ("why did this chunk surface?").
+Storing the text beside the vector is the decision that makes your system usable — more on why below. In production you'd add provenance to the payload too: source document, section title, page or offset, last-modified time. Provenance is what later enables your citations, freshness filtering, and debugging ("why did this chunk surface?").
 
-## Step 4: Embed the question
+### Step 4: Generate User Query Embedding
 
-At query time, embed the user's question with the same model and settings used for the chunks:
+When your user asks a question, embed it the same way:
 
 ```python
 question = "What did the software engineering department do last year?"
 question_vector = embed(question)
 ```
 
-Same model, same dimensions, same normalization — any mismatch makes the geometry incomparable and the rankings garbage, usually silently.
+Same model, same dimensions, same normalization as your chunks. Any mismatch makes the geometry incomparable and your rankings garbage — usually silently.
 
-## Step 5: Search and inspect
+### Step 5: Search and Retrieve Relevant Chunks
 
-Ask the index for the two nearest chunks and print each distance with a preview of the text:
+Finally, ask your store for the two nearest chunks and print each distance with a preview:
 
 ```python
 for distance, payload in index.search(question_vector, k=2):
     print(f"{distance:.3f}  {payload['content'][:200]!r}\n")
 ```
 
-In the lesson's run, the software engineering section comes back first with a cosine distance of about 0.71, and a methodology section second at about 0.72. Two things to learn from numbers like these. First, lower distance means closer meaning — the ranking is doing its job, surfacing the engineering content for an engineering question despite the vocabulary traps in the document. Second, the *gap* between scores is information: 0.71 vs. 0.72 is a near-tie, meaning the system is not strongly distinguishing the top two. When the best distance is large in absolute terms, or the top scores are bunched together, treat retrieval as uncertain — widen k, improve chunking, or add the hybrid search and reranking from the next lessons. Distance scores are your confidence signal; log them in production.
+You get back the most relevant chunks with their cosine distance scores, and lower means more similar.
 
-Note also what the absolute values imply: real 1024-dimensional embeddings of related-but-different texts rarely produce distances near 0. A distance around 0.7 for the correct chunk is normal. Judge scores relative to your corpus and your other results, not against an imagined ideal of zero.
+## Understanding the Results
 
-## Completing the loop
+Your results come back ranked by relevance. In this run, the software engineering section has the lowest distance, about 0.71, making it your best match; a methodology section follows at about 0.72. The ranking is doing its job — surfacing engineering content for an engineering question despite the document's vocabulary traps.
 
-Retrieval is not the product; the answer is. The retrieved chunks go into a prompt with the question — delimited, with an instruction to answer from the evidence — and CLD on Bedrock generates the response, as sketched in Lesson 33. What this lesson adds is everything upstream of that prompt, working end to end on a real file.
+Learn two things from numbers like these. First, the *gap* between scores is information: 0.71 vs. 0.72 is a near-tie, so your system isn't strongly distinguishing the top two. When your best distance is large in absolute terms, or your top scores bunch together, treat retrieval as uncertain — widen k, improve your chunking, or add the hybrid search and reranking from the next lessons. Distance scores are your confidence signal; log them in production.
 
-From here, the section improves the pipeline piece by piece: BM25 keyword search to catch what embeddings miss, a combined multi-search pipeline, reranking to order candidates more carefully, and contextual retrieval to make chunks self-describing. Each addresses a failure you can now reproduce and measure with this baseline.
+Second, don't panic at the absolute values. Real 1024-dimensional embeddings of related-but-different texts rarely produce distances near 0, so around 0.7 for the correct chunk is normal. Judge scores relative to your corpus and your other results, not against an imagined ideal of zero.
+
+## Why Store Text with Embeddings
+
+This design choice deserves emphasis. If you stored only embeddings, your search would hand you arrays of numbers — proof that something matched, but not *what* matched, and certainly nothing you can put in a prompt. By keeping the source text with each vector, you can immediately use retrieved chunks as context for CLD.
+
+And that completes your loop: retrieval isn't the product, the answer is. Your chunks go into a prompt with the question — delimited, with an instruction to answer from the evidence — and CLD on Bedrock generates the response, as sketched in Lesson 33. What you've added here is everything upstream of that prompt, working end to end on a real file.
+
+From here, the section improves your pipeline piece by piece: BM25 keyword search to catch what embeddings miss, a combined multi-search pipeline, reranking to order candidates more carefully, and contextual retrieval to make chunks self-describing. Each addresses a failure you can now reproduce and measure against this baseline.
+
+## Downloads
+
+- **Sample report (`report.zip`)** — contains `report.md`, the fictional report this section searches. Unzip it and keep `report.md` beside your code.
 
 ## Key takeaways
 

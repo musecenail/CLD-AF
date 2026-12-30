@@ -11,32 +11,42 @@
 - Implement a small BM25 index with the same shape as the vector index.
 - Explain hybrid search: semantic and lexical retrieval merged.
 
-## The failure that motivates BM25
+As you build your RAG pipeline, you'll quickly find that semantic search alone doesn't always return your best results. Sometimes you need exact keyword matches that meaning-based search misses. Let's add lexical search with a technique called BM25.
 
-Semantic search matches meaning, and meaning is sometimes exactly what you do *not* want matched. Suppose a user asks about a specific incident, `INC-2023-Q4-011`, which is discussed in the report's Cybersecurity and Software Engineering sections. Embed that question and search: the identifier contributes almost nothing to the vector — it is not a concept, it is a label — so retrieval returns sections that are topically nearby, perhaps Cybersecurity (correct by luck) and Financial Analysis (wrong), while a section that actually contains the incident ID is left out. The chunk that literally answers the question lost to chunks that merely resemble it.
+## The Problem with Semantic Search Alone
 
-Identifiers are the extreme case of a general pattern. Product codes, error numbers, part numbers, person and company names, exact phrases from a contract: whenever the user's term must match *literally*, embeddings blur the very detail that matters. Lexical (keyword) search has the opposite profile — blind to synonyms and paraphrase, exact on literal terms. The two methods fail in opposite directions, which is why production RAG systems run both.
+Say you're searching for a specific incident ID, `INC-2023-Q4-011`, discussed in your report's Cybersecurity and Software Engineering sections. You embed the question and search — and you might get Cybersecurity back (correct, partly by luck) alongside Financial Analysis (wrong), while a section that actually contains the ID is left out.
 
-## Hybrid search
+Why? The identifier contributes almost nothing to your vector. It isn't a concept; it's a label. Semantic search focuses on meaning rather than exact text, so topically nearby sections outrank the chunk that literally answers you.
 
-The strategy is simple to state: run semantic search and lexical search in parallel over the same chunks, then merge the two ranked lists into one result set. Semantic retrieval contributes conceptually related material even when wording differs; lexical retrieval contributes chunks containing the exact terms. Merging — the subject of the next lesson — has to reconcile two score scales that mean different things, which is its own small design problem.
+Identifiers are the extreme case of a general pattern. Product codes, error numbers, part numbers, person and company names, exact contract phrases — whenever your user's term must match *literally*, embeddings blur the very detail that matters. Lexical search has the opposite profile: blind to synonyms and paraphrase, exact on literal terms. Your two methods fail in opposite directions, which is why you'll run both.
 
-For the lexical half, the standard algorithm is **BM25** (Best Matching 25), the ranking function behind decades of search engines. It is worth understanding rather than treating as a black box, because its behavior is easy to reason about and debug.
+## Hybrid Search Strategy
 
-## How BM25 works
+Your strategy is simple to state: run semantic and lexical search in parallel over the same chunks, then merge the results.
 
-BM25 scores a chunk against a query in four conceptual steps:
+- **Semantic search** finds conceptually related content using embeddings, even when the wording differs.
+- **Lexical search** finds exact keyword matches using classic text search.
+- **Merged results** combine both for better overall relevance.
 
-1. **Tokenize** the query (and, at index time, every chunk) into terms — roughly, lowercase words and identifiers split on punctuation and whitespace. How tokenization treats hyphens matters: `INC-2023-Q4-011` should ideally survive as a recognizable term, or at least as distinctive pieces.
-2. **Count term frequency** — how often each term appears in each chunk, and in how many chunks overall.
-3. **Weight terms by rarity** (inverse document frequency). A term appearing in nearly every chunk, like "the" or "a," carries almost no information about which chunk you want, so it gets a tiny weight. A term appearing in one or two chunks, like the incident ID, is a near-perfect pointer, so it gets a large weight.
-4. **Score chunks** by summing, over query terms, rarity weight × a saturating function of in-chunk frequency, adjusted for chunk length. Two refinements distinguish BM25 from naive counting: *saturation* — the tenth occurrence of a term adds much less than the second, so keyword stuffing has diminishing returns — and *length normalization* — a long chunk gets some discount, because it contains more of every term by sheer size.
+Merging has to reconcile two score scales that mean different things — its own small design problem, and the subject of your next lesson. For the lexical half, your standard algorithm is BM25 (Best Match 25), the ranking function behind decades of search engines. It's worth understanding rather than treating as a black box, because its behavior is easy for you to reason about and debug.
 
-The intuition to keep: BM25 rewards chunks that contain the query's rare terms, repeatedly but with diminishing credit, without letting long chunks win by bulk. For the incident query, the ID's rarity weight dominates, so chunks containing it float to the top regardless of what else they discuss.
+## How BM25 Works
 
-## Implementing a BM25 index
+BM25 scores a chunk against your query in four steps:
 
-Mirror the vector index's interface — add payloads, search, get ranked results — so the two retrievers can be swapped and combined uniformly. A compact implementation:
+1. **Tokenize the query** — break the question into individual terms. You do the same to every chunk at index time: roughly, lowercase words and identifiers split on punctuation and whitespace. How you treat hyphens matters: ideally `INC-2023-Q4-011` survives as a recognizable term, or at least as distinctive pieces.
+2. **Count term frequency** — see how often each term appears in each chunk, and in how many chunks overall.
+3. **Weight terms by rarity** — this is inverse document frequency. A term in nearly every chunk, like "a" or "the," tells you almost nothing about which chunk you want, so it gets a tiny weight. A term in one or two chunks, like your incident ID, is a near-perfect pointer, so it gets a large one.
+4. **Score documents** — sum, over your query terms, rarity weight × a saturating function of in-chunk frequency, adjusted for chunk length. Chunks containing more of your higher-weighted terms rank higher.
+
+Two refinements separate BM25 from naive counting. *Saturation*: the tenth occurrence of a term adds much less than the second, so keyword stuffing earns diminishing returns. *Length normalization*: a long chunk gets some discount, since it contains more of every term by sheer size.
+
+Keep this intuition: BM25 rewards chunks containing your query's rare terms, repeatedly but with diminishing credit, without letting long chunks win by bulk. For your incident query, the ID's rarity weight dominates, so chunks containing it float to the top whatever else they discuss.
+
+## Implementing BM25 Search
+
+Let's build it. Give your BM25 index the same shape as your vector index — add payloads, search, get ranked results — so you can swap and combine the two retrievers uniformly:
 
 ```python
 import math, re
@@ -77,7 +87,7 @@ class BM25Index:
         return results[:k]
 ```
 
-Usage parallels the vector store:
+Now use it exactly as you used your vector store — create it, add your chunks, search it:
 
 ```python
 lexical = BM25Index()
@@ -88,13 +98,17 @@ for score, payload in lexical.search("What happened with INC-2023-Q4-011?", k=3)
     print(f"{score:.2f}  {payload['content'][:200]!r}\n")
 ```
 
-Note the tokenizer keeps hyphenated identifiers together as single terms — a deliberate choice, since splitting `INC-2023-Q4-011` into `inc`, `2023`, `q4`, `011` would still work (the pieces are jointly rare) but keeping it whole makes the match exact and the rarity weight maximal. Tokenization decisions like this are where lexical search quality is won or lost on technical corpora. The constants `k1` (term-frequency saturation) and `b` (length normalization strength) have well-tested defaults; leave them alone until measurements say otherwise. In production you would not hand-roll this — OpenSearch and similar engines provide BM25 natively — but the mechanics are the same.
+That consistent `add_document()` / `search()` API is what makes running both systems together easy. Notice, too, that your tokenizer keeps hyphenated identifiers together as single terms — a deliberate choice. Splitting `INC-2023-Q4-011` into `inc`, `2023`, `q4`, `011` would still work, since the pieces are jointly rare, but keeping it whole makes your match exact and its rarity weight maximal. Tokenization decisions like this are where you win or lose lexical quality on technical corpora. Leave `k1` (saturation) and `b` (length normalization) at their well-tested defaults until measurements tell you otherwise. In production you wouldn't hand-roll this — OpenSearch and similar engines give you BM25 natively — but the mechanics are the same.
 
-## What changes in the results
+## Better Search Results
 
-Run the incident query through BM25 and the ranking corrects itself: the Software Engineering and Cybersecurity sections — the ones actually containing `INC-2023-Q4-011` — come back on top, and the semantically-adjacent Financial Analysis section drops out. The rare-term weighting did exactly what it is designed to do.
+Run the incident query through BM25 and your ranking corrects itself. The Software Engineering and Cybersecurity sections — the ones actually containing `INC-2023-Q4-011` — come back on top, and the semantically adjacent Financial Analysis section drops out. Your rare-term weighting did exactly what you designed it to do.
 
-Neither retriever alone is sufficient. BM25 cannot find the refunds chunk for "getting my money back"; embeddings cannot be trusted with incident IDs. The next lesson merges the two into a single pipeline, which is the configuration most production RAG systems actually run.
+Neither retriever suffices alone, though. BM25 can't find your refunds chunk for "getting my money back"; embeddings can't be trusted with incident IDs.
+
+## Next Steps
+
+You now have both systems working independently. Your next step is to merge their results into one pipeline — semantic understanding plus keyword precision — which is the configuration most production RAG systems actually run, and a more robust search experience for your users.
 
 ## Key takeaways
 

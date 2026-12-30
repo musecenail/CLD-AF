@@ -11,90 +11,94 @@
 - Compute cosine similarity and cosine distance, and interpret their ranges.
 - Distinguish the offline preprocessing phase from the online query phase.
 
-## Two phases, seven steps
+You've covered the basics of RAG, chunking, and embeddings. Now let's walk the complete pipeline step by step, so you can see exactly how the pieces fit together in a real implementation.
 
-Everything from the previous three lessons assembles into one pipeline with a clean split. Steps 1–3 are **preprocessing**: they run once, ahead of time, whenever documents are added or changed. Steps 4–7 are **query time**: they run per question, and their latency is what users feel. Keeping that split in mind explains most RAG architecture decisions — expensive work belongs in preprocessing; query time should be one embedding call, one search, and one generation.
+Keep one split in mind as you go. Steps 1–3 are **preprocessing**: you run them once, ahead of time, whenever documents are added or changed. The rest is **query time**: it runs per question, and its latency is what your users feel. That split explains most RAG architecture decisions — you push expensive work into preprocessing, and you keep query time down to one embedding call, one search, and one generation.
 
-To make the geometry visible, the lesson uses an imaginary embedding model that returns exactly two numbers per text, where the first scores "how medical is this" and the second "how software-engineering is this." Real models return ~1024 uninterpretable numbers, but the math is identical, and two dimensions can be drawn.
+To make the geometry visible, you'll use an imaginary embedding model that returns exactly two numbers per text, and you know what each means. Real models return ~1024 uninterpretable numbers, but the math is identical, and two dimensions are something you can draw.
 
-## Step 1: Chunk the source text
+## Step 1: Chunk Your Source Text
 
-Take two sections of the sample report as our entire corpus:
+First, you break your source document into manageable chunks. For this example, your entire corpus is two sections:
 
-- **Medical Research** — a section about progress understanding XDR-47, described as a previously unseen "bug."
-- **Software Engineering** — a section about studying "infection vectors" in distributed systems.
+- **Section 1: Medical Research** — progress in understanding XDR-47, a previously unseen "bug."
+- **Section 2: Software Engineering** — effort spent studying "infection vectors" in distributed systems.
 
-Note the deliberate trap: each section borrows the other's vocabulary. Keyword search would cross-wire them; the embedding geometry below is what untangles them.
+Notice the deliberate trap: each section borrows the other's vocabulary. Keyword search would cross-wire them; the embedding geometry below is what untangles them for you.
 
-## Step 2: Embed each chunk
+## Step 2: Generate Embeddings
 
-Run each chunk through the embedding model:
+Next, you convert each chunk into numbers. In your imaginary model, the first number scores how much a text talks about the medical field, and the second scores how much it talks about software engineering:
 
-- Medical Research → `[0.97, 0.34]` — strongly medical, with a software-ish tinge from the word "bug."
-- Software Engineering → `[0.30, 0.97]` — strongly software, with a medical tinge from "infection vectors."
+- Medical Research → `[0.97, 0.34]` — very medical, somewhat software-flavored because of "bug."
+- Software Engineering → `[0.30, 0.97]` — very software-focused, with a medical tinge from "infection vectors."
 
-Real embeddings behave the same way: mostly one topic, with secondary signals from ambiguous words. Retrieval works because the *dominant* direction is right, not because the vectors are pure.
+Real embeddings behave the same way: mostly one topic, with secondary signals from ambiguous words. Your retrieval works because the *dominant* direction is right, not because the vectors are pure.
 
 ## Normalization
 
-Before storage, each vector is scaled so its magnitude (length) is exactly 1.0. The medical vector `[0.97, 0.34]` has length √(0.97² + 0.34²) ≈ 1.028; dividing each component by that gives `[0.944, 0.331]`. The software vector similarly becomes `[0.295, 0.955]`. Plotted, both points sit on the unit circle — only their *direction* differs.
+Before you store anything, each vector is normalized — scaled so its magnitude is exactly 1.0. The medical vector `[0.97, 0.34]` has length √(0.97² + 0.34²) ≈ 1.028; divide each component by that and you get `[0.944, 0.331]`. The software vector becomes `[0.295, 0.955]`. Plot them and both points sit on the unit circle's edge; only their *direction* differs.
 
-Why bother? Because we care about what a text is about, not how strongly the model happened to score it. A long chunk and a short chunk on the same topic should be equally "about" that topic; normalization removes magnitude so comparison measures direction alone. It also makes the similarity math cheaper, as shown below. Embedding APIs typically normalize for you (Titan's `normalize` flag from the previous lesson), but it is worth knowing it happens, because every similarity number you will ever debug assumes it.
+Why bother? You care what a text is about, not how strongly the model happened to score it. A long chunk and a short chunk on the same topic should count as equally "about" that topic, so you remove magnitude and compare direction alone. Normalization also makes your similarity math cheaper, as you'll see below. Your embedding API typically handles this for you — recall Titan's `normalize` flag — but you should know it happens, because every similarity number you'll ever debug assumes it.
 
-## Step 3: Store in a vector database
+## Step 3: Store in Vector Database
 
-The normalized vectors go into a **vector database**: a store optimized for holding long lists of numbers and finding the nearest ones to a query vector quickly, alongside the chunk text and metadata (source document, section, position). For two chunks you could keep a Python list; for millions of 1024-dimensional vectors you need an index designed for nearest-neighbor search, which is what these databases provide. On AWS, common homes for this are OpenSearch with vector search, Aurora PostgreSQL with pgvector, or Bedrock Knowledge Bases managing the store for you.
+You store the normalized embeddings in a vector database: a store built for holding long lists of numbers and finding the nearest ones to a query vector quickly, alongside each chunk's text and metadata (source document, section, position). For two chunks, a Python list would do; for millions of 1024-dimensional vectors, you need an index designed for nearest-neighbor search. On AWS, you'd commonly reach for OpenSearch with vector search, Aurora PostgreSQL with pgvector, or Bedrock Knowledge Bases managing the store for you.
 
-Preprocessing ends here. The system now waits.
+Then you pause. Everything so far was preprocessing, done ahead of time. Now you wait for a user to show up with a query.
 
-## Step 4: Embed the user's query
+## Step 4: Process User Query
 
-A user asks what the software engineering department did this year. The question goes through the **same** embedding model — this is non-negotiable, since vectors from different models inhabit different spaces. Our imaginary model scores it `[0.1, 0.89]`: barely medical, strongly software. Normalized: `[0.112, 0.993]`, a point on the unit circle very close to the software chunk's direction.
+Your user asks what the software engineering department did this year. You run that question through the *same* embedding model — this is non-negotiable, since vectors from different models inhabit different spaces. Your imaginary model scores it `[0.1, 0.89]`: barely medical, strongly software. Normalize it and you get `[0.112, 0.993]`, a point on the unit circle very close to the software chunk's direction.
 
-## Step 5: Find the nearest stored embeddings
+## Step 5: Find Similar Embeddings
 
-Ask the vector database for the stored vectors closest to the query vector. Closeness is measured by **cosine similarity**: the cosine of the angle between two vectors.
+Now you ask the vector database for the stored embedding closest to your query embedding. It returns the software engineering section, because that one is most similar. In a real system you'd retrieve the top *k* chunks — often 3–10 — rather than only the single best, since answers frequently span several chunks.
+
+## How Similarity Works: Cosine Similarity
+
+How does the database decide "closest"? With cosine similarity: the cosine of the angle between two vectors.
 
 ```
 cosine_similarity(A, B) = (A · B) / (||A|| × ||B||)
 ```
 
-where `A · B` is the dot product (multiply corresponding components, sum the results) and `||A||` is vector length. Because our vectors are normalized to length 1, the denominator is 1 and cosine similarity is just the dot product — the practical payoff of normalization.
+Here `A · B` is the dot product — multiply corresponding components, sum the results — and `||A||` is vector length. Since you normalized everything to length 1, the denominator is 1 and cosine similarity is just the dot product. That's the practical payoff of normalization.
 
-The scale runs from -1 to 1:
+Read the scale like this:
 
-- **Near 1** — vectors point the same way; texts are about the same thing.
-- **Near 0** — vectors are perpendicular; texts are unrelated.
+- **Near 1** — vectors point the same way; very similar meaning.
+- **Near 0** — vectors are perpendicular; unrelated.
 - **Near -1** — vectors point oppositely; maximally dissimilar.
 
-For our query `[0.112, 0.993]`:
+Run your query `[0.112, 0.993]` against both chunks:
 
 - vs. Software Engineering `[0.295, 0.955]`: 0.112×0.295 + 0.993×0.955 ≈ **0.983** — nearly identical direction.
-- vs. Medical Research `[0.944, 0.331]`: 0.112×0.944 + 0.993×0.331 ≈ **0.398** — clearly a worse match.
+- vs. Medical Research `[0.944, 0.331]`: 0.112×0.944 + 0.993×0.331 ≈ **0.398** — clearly the worse match.
 
-The software chunk wins decisively, despite the vocabulary traps. In a real system you retrieve the top *k* chunks (often 3–10), not just the single best, because answers frequently span several chunks.
+The software chunk wins decisively, vocabulary traps notwithstanding.
 
-You will also meet **cosine distance**, defined as `1 − cosine similarity`. It flips the intuition to "smaller is closer": 0 means identical direction, larger means less similar. Vector database documentation uses both terms; check which one a given API returns before thresholding on it, because confusing them inverts your filtering.
+## Cosine Distance
 
-## Step 6: Build the final prompt
+You'll also meet "cosine distance" in vector database documentation. It's simply `1 − cosine similarity`, which flips your intuition to "smaller is closer": values near 0 mean high similarity, and larger values mean less. Check which of the two a given API returns before you threshold on it — confusing them inverts your filtering.
 
-Combine the question with the retrieved chunk(s) into a prompt: an instruction to answer from the provided context, the context itself clearly delimited, then the question. CLD now answers about the software department from the software section — the outcome keyword search would have fumbled.
+## Step 6: Build the Final Prompt
 
-## Step 7: Generate
+Finally, you combine the user's question with the relevant chunk you found into a prompt for CLD: an instruction to answer from the provided context, the context itself clearly delimited, then the question. CLD now answers about the software department from the software section — the outcome keyword search would have fumbled. You send the assembled prompt to CLD on Bedrock and return the answer, ideally with the retrieved sources available for citation or display.
 
-Send the assembled prompt to CLD on Bedrock and return the answer, ideally with the retrieved sources available for citation or display.
+## The Complete Flow
 
-## The complete flow
+That's your whole pipeline, start to finish:
 
-1. Chunk source documents.
-2. Embed each chunk.
+1. Chunk your source documents.
+2. Generate embeddings for each chunk.
 3. Store embeddings (with chunk text and metadata) in a vector database.
-4. Embed the user's question with the same model.
-5. Retrieve the nearest chunks by cosine similarity.
-6. Build a prompt from question + retrieved chunks.
-7. Send it to CLD and return the grounded answer.
+4. When a user asks a question, embed their query with the same model.
+5. Find the most similar stored embeddings using cosine similarity.
+6. Add the relevant chunks to a prompt with the user's question.
+7. Send the enhanced prompt to CLD and return the grounded answer.
 
-Understanding the geometry is what lets you debug retrieval: when the wrong chunk comes back, you can inspect similarity scores and ask whether the chunking mixed topics, the question embedded oddly, or the right chunk simply scored lower than a topical neighbor. Each cause has a different fix, and the scores tell you which one you have.
+Understanding this process — and the math under it — is what lets you debug retrieval. When the wrong chunk comes back, inspect the similarity scores and ask whether your chunking mixed topics, the question embedded oddly, or the right chunk simply scored below a topical neighbor. Each cause has a different fix, and the scores tell you which one you have.
 
 ## Key takeaways
 

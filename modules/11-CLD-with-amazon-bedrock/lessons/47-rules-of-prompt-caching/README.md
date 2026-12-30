@@ -11,11 +11,13 @@
 - Explain why cached content must match byte-for-byte to be reused.
 - State the minimum cacheable length and what happens below it.
 
-## Caching is opt-in, via cache points
+You know the bargain from the previous lesson: CLD stores its message-processing work so follow-ups repeating the same content run cheaper and faster. Your initial request writes the cache, follow-ups read it, and it lives only 5 minutes — a tool for repeated requests in a short window. Now for the rules deciding what gets cached.
 
-Prompt caching does not happen automatically. You declare what to cache by inserting a **cache point** — a content part of the form `{"cachePoint": {"type": "default"}}` — into your request. The cache point is a boundary marker: CLD caches the preprocessing work for **everything before it**, and nothing after it. On a later request, if the content before the cache point is identical, CLD reads the stored work instead of reprocessing; only the content after the point is processed fresh.
+## Cache Points
 
-The two-phase rhythm from the previous lesson applies: the first request with a given prefix writes the cache, follow-ups within the 5-minute lifetime read it. Your job as the developer is placing cache points so that the expensive, stable material falls before them and the per-request material falls after.
+Caching does not switch itself on. You opt in by inserting a **cache point** — a content part shaped like `{"cachePoint": {"type": "default"}}` — wherever you want the boundary to fall. That marker tells CLD: cache the processing work for everything before this point.
+
+Here is how you add one to a user message:
 
 ```python
 user_message = {
@@ -27,41 +29,42 @@ user_message = {
 }
 ```
 
-## The prefix rule and exact matching
+Hold on to the key rule: everything **before** the cache point gets cached, anything **after** it does not. Place that boundary so expensive, stable material falls before it and per-request material after.
 
-Caching is prefix-based and exact. The cached work corresponds to a specific sequence of content from the start of the request up to the cache point. A follow-up request reuses it only if its content up to that point is **completely identical**. Change anything in the prefix — add the word "Please" to the beginning, swap a date, reorder tool definitions, let a timestamp or a user ID slip into the system prompt — and the match fails. CLD then processes everything from scratch (and writes a new cache entry for the new prefix).
+## How Cache Points Work
 
-This exactness dictates prompt architecture. Structure every request as **stable content first, variable content last**:
+On your initial request, CLD processes everything and stores the work up to the cache point. If you ask it to summarize a long text and put a focus instruction after the point, the summarization material is cached; the focus instruction is not.
 
-1. System prompt (stable across requests)
-2. Tool definitions (stable)
-3. Reference material: documents, examples, conversation history (stable within a session)
-4. The current question or input (variable) — after the cache point
+On your follow-up, if the content before the point is identical, CLD reads the stored work instead of reprocessing it, processing only what follows the point fresh. That is where your savings come from.
 
-Anything that changes per request — timestamps, request IDs, the user's name, today's date — must live after the cache point, or it poisons the prefix for every subsequent request. A single volatile token near the top silently defeats the entire caching strategy, and the failure is invisible except in your bill and latency. When caching "doesn't seem to work," a mutated prefix is the first suspect; diff the exact bytes of consecutive requests before blaming the feature.
+Notice the condition: *identical*. Caching is prefix-based and exact — the stored work belongs to one specific sequence up to the cache point, reused only on a complete match. Even adding "Please" to the start breaks it, forcing CLD to process everything from scratch and write a new entry. Swapping a date, reordering tools, or letting a timestamp or user ID into your system prompt does the same.
 
-## Caching across messages
+That exactness should dictate how you structure every request: **stable content first, variable content last**.
 
-A cache point is not confined to one message. It can sit at the end of a later message, in which case everything before it — earlier user messages, assistant responses, the whole conversation thread up to that point — is cached as one prefix. That is the conversational pattern: each turn, place the cache point after the latest exchange, so the next turn reuses the entire history's processing and only processes the newest message. As the conversation grows, the cached prefix grows with it, and the savings compound.
+1. System prompt — stable across requests.
+2. Tool definitions — stable.
+3. Reference material: documents, examples, conversation history — stable within a session.
+4. The current question or input — variable, so it goes after the cache point.
 
-## Minimum length
+Anything changing per request — timestamps, request IDs, the user's name, today's date — must live after the cache point, or it poisons the prefix. One volatile token near the top silently defeats the strategy, invisible except in your bill and latency. When caching "doesn't seem to work," suspect a mutated prefix first and diff consecutive requests byte for byte.
 
-Caching has a floor: the content before the cache point must reach a model-dependent minimum, or it is simply processed without caching (the request still succeeds — no error, just no cache). For CLD Haiku 4.5, the model this course uses, the minimum is **4,096 tokens**, counted across everything before the cache point — system prompt, tools, and messages combined. A greeting like "Hi there!" is nowhere near cacheable; a long system prompt plus tool definitions plus a document clears the bar easily. Check the minimum for your target model before designing around caching, because a prefix just under the threshold yields zero benefit while looking correctly configured.
+## Caching Across Messages
 
-## Where cache points go
+A cache point is not confined to a single message. You can place one at the end of a later message, and everything before it — earlier user messages, assistant responses, the whole conversation thread up to that point — gets cached as one prefix.
 
-Cache points can appear in three places, and the first two are usually the most valuable because their content changes least:
+Picture a summary request, CLD's reply, then another user message ending in a cache point: work for that entire thread is stored for reuse. So each turn, put the point after the latest exchange; your next turn reuses the full history and processes only the newest message. As the conversation grows, the cached prefix and savings grow with it.
 
-**System prompts.** A long, stable system prompt is the canonical cache candidate:
+## Minimum Content Length
 
-```python
-system = [
-    {"text": "You are a senior software engineer... <long instructions>"},
-    {"cachePoint": {"type": "default"}},
-]
-```
+There is a floor below which caching simply does not engage, and it depends on the model. For CLD Haiku 4.5, the model this course uses, the content before your cache point must reach at least **4,096 tokens** — counted as the sum of everything you are caching before that point, across system prompt, tools, and messages combined.
 
-**Tool definitions.** Append a cache point after the tool list so the schemas — often thousands of tokens in a tool-rich agent — are processed once:
+"Hi there!" is nowhere near cacheable; a long system prompt plus tools plus a document clears the bar easily. Fall short and nothing breaks — content is processed uncached, the request succeeds, and no error warns you. Check your model's minimum first: a prefix just under it yields zero benefit while looking correctly configured.
+
+## Cache Point Locations
+
+You are not restricted to user messages. Cache points can also go in your tool definitions and system prompts, and those are actually your most common caching opportunities, because that content changes least between requests.
+
+For tool definitions, append the cache point after the tool list, so schemas that may run to thousands of tokens in a tool-rich agent get processed once:
 
 ```python
 tool_config = {
@@ -73,11 +76,18 @@ tool_config = {
 }
 ```
 
-**Messages.** Documents, few-shot examples, and conversation history, as shown above.
+For system prompts, do the same after your instructions:
 
-In a full request you can combine these: cache point after the system prompt, another after the tools, another after the document or history. Each marks a reusable prefix boundary, so a request that changes only the final question reuses everything, while one that changes the document still reuses the system-and-tools prefix. (There is a limit on how many cache points a request may contain; a few well-placed ones cover the realistic cases.)
+```python
+system = [
+    {"text": "You are a senior software engineer... <long instructions>"},
+    {"cachePoint": {"type": "default"}},
+]
+```
 
-## Putting it together on Bedrock
+These earn their keep because system prompts and tool lists rarely change. Messages are the third location, for documents, few-shot examples, and history.
+
+In a full request you can combine all three. Here is the shape on Bedrock, with a cache point after the system prompt and another after the document, leaving only your question uncached:
 
 ```python
 import boto3
@@ -103,7 +113,7 @@ def ask(system_text, document_text, question):
     )
 ```
 
-Call this repeatedly with different questions about the same document within five minutes and only the first call pays full preprocessing for the system prompt and document. The response's usage data reports cache read and write tokens, which is how you verify hits in practice — monitor those fields rather than assuming.
+Each point marks a reusable boundary: change only the final question and you reuse everything; change the document and you still reuse the system-and-tools prefix. A few well-placed points cover realistic cases, though requests have a limit. Call `ask` with different questions within five minutes and only the first call pays full preprocessing; verify hits via the cache read/write counts in the response usage data.
 
 ## Key takeaways
 

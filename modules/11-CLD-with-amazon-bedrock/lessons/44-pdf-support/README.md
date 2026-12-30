@@ -11,64 +11,80 @@
 - Describe what CLD can do with PDFs, including layout and embedded images.
 - Explain how PDF support combines with citations for verifiable document Q&A.
 
-## Documents as first-class input
+You can hand CLD a PDF much as you handed it an image in the previous lesson, opening up practical work like condensing a report, questioning a contract, or pulling fields from a form. First download `earth.zip` from the lesson's Downloads section, unzip it, and put `earth.pdf` beside your code.
 
-CLD reads PDFs natively — not through a text-extraction step you build and maintain, but as a document part in the message, much like an image part. That distinction matters more than it first appears. Extracting text yourself with a PDF library throws away layout: tables collapse into word salad, multi-column pages interleave, headers and footnotes detach from their context, and charts vanish entirely. Handing CLD the PDF itself preserves the document as a document — pages, structure, typography, and embedded images included — and CLD reasons over all of it together.
+Why send the PDF itself instead of extracting text first? Extraction throws away things that carry meaning: tables collapse, columns interleave, footnotes drift from their passages, and charts disappear. Passing the document as a document keeps pages, structure, typography, and embedded images intact for CLD to reason over together — no ingestion pipeline to build.
 
-This makes a whole class of workflows straightforward: summarize a report, answer questions about a contract, extract fields from a form, compare two versions of a policy, or brief yourself on a research paper, all without an ingestion pipeline.
+## Setting Up PDF Processing
 
-## The document message structure
+You only need to adjust the message you already know how to send. The overall shape stays familiar; the difference sits inside how you describe the document.
 
-The mechanics parallel image support with three differences: the part key is `"document"` instead of `"image"`, the format is `"pdf"`, and a `"name"` field is required — the document's name without its file extension. The source carries the raw file bytes, exactly as with images.
+Start by loading the file as binary data:
+
+```python
+with open("./earth.pdf", "rb") as f:
+    pdf_bytes = f.read()
+```
+
+That mirrors images: read the raw bytes, then reference them in the message. With your own file, check its size first and split or compress anything oversized. Scanned PDFs work because CLD sees pages visually, though dense small print benefits from higher resolution. Watch length too — every page costs input tokens, so measure cost on your real documents rather than guessing.
+
+## Document Message Structure
+
+Now build the request. Where you previously used an `"image"` part, you will use a `"document"` part, and it asks for a few specific fields:
 
 ```python
 import boto3
 
 bedrock = boto3.client("bedrock-runtime", region_name="us-east-1")
 
-def ask_about_pdf(path, name, question):
-    with open(path, "rb") as f:
-        file_bytes = f.read()
-    response = bedrock.converse(
-        modelId="anthropic.CLD-haiku-4-5-20251001-v1:0",
-        messages=[{
-            "role": "user",
-            "content": [
-                {"document": {
-                    "format": "pdf",
-                    "name": name,               # filename without extension
-                    "source": {"bytes": file_bytes},
-                }},
-                {"text": question},
-            ],
-        }],
-        inferenceConfig={"maxTokens": 1024},
-    )
-    return response["output"]["message"]["content"][0]["text"]
+with open("./earth.pdf", "rb") as f:
+    pdf_bytes = f.read()
 
-print(ask_about_pdf("./earth.pdf", "earth",
-                    "Summarize this document in one sentence"))
+response = bedrock.converse(
+    modelId="anthropic.CLD-haiku-4-5-20251001-v1:0",
+    messages=[{
+        "role": "user",
+        "content": [
+            {"document": {
+                "format": "pdf",
+                "name": "earth",
+                "source": {"bytes": pdf_bytes},
+            }},
+            {"text": "Summarize this document in one sentence"},
+        ],
+    }],
+    inferenceConfig={"maxTokens": 1024},
+)
+
+print(response["output"]["message"]["content"][0]["text"])
 ```
 
-Run against the sample — four pages excerpted from the Wikipedia article on Earth — CLD returns a one-sentence summary of the whole article, having processed a multi-page document with headings, structured information, and images in a single request. The `name` field is not decoration: it identifies the document to the model, and when you send several documents in one message, distinct names are how CLD (and citations, next lesson) tell them apart. Keep names short, descriptive, and free of characters that could confuse parsing; derive them from filenames by stripping the extension.
+A few things to notice as you adapt this to your own documents:
 
-## What CLD can do with PDFs
+- The part key is `"document"`, not `"image"`.
+- You set `"format"` to `"pdf"`.
+- You must include a `"name"` — the document's name with the file extension left off.
+- The `"source"` carries the raw bytes you read from disk.
 
-- **Summarize and extract** — condense a document, or pull specific fields, figures, and clauses into a structure you specify.
-- **Answer questions** — targeted Q&A over content, including details buried in tables and footnotes that text extraction tends to mangle.
-- **Analyze structure and formatting** — identify sections, follow cross-references, understand how a document is organized, because layout survives.
-- **Process multi-page documents** in one request, holding the whole document in context at once rather than chunk by chunk.
-- **Handle mixed content** — pages combining text, tables, charts, and photographs are read as a unified whole, so a question whose answer spans a paragraph and its accompanying figure still works.
+Do not treat `name` as decoration: with several documents in one message, distinct names are how CLD — and citations, next lesson — keep them apart. Keep names short and descriptive, and derive them from filenames by stripping the extension.
 
-Prompting guidance from earlier lessons applies unchanged: be specific about the output you want, give process steps for complex analysis, and specify structure (a table, JSON fields) when the result feeds other code. For extraction tasks, naming the exact fields and what to do when a field is absent ("return null, do not guess") prevents the most common failure mode.
+Run it and CLD returns a one-sentence summary of the Earth article — a multi-page file with headings, structured information, and images handled in a single request, with no extraction code from you.
 
-## PDFs, RAG, and citations: choosing the tool
+## What CLD Can Do with PDFs
 
-Native PDF support changes the calculus from the RAG section. If a document fits comfortably in context and you are asking a handful of questions, sending the PDF directly is simpler and sees everything — no chunking, no retrieval misses, layout intact. RAG earns its complexity when the corpus is large, questions are many, or per-query cost matters, because a whole PDF in every prompt bills its full token cost every time (mitigated by prompt caching, Lesson 46, when the same document is queried repeatedly).
+Once the document is in the conversation, you can ask for quite a range of work:
 
-The combination to know about is PDFs plus **citations**, the next lesson: enable citations on the document part and CLD's answer comes back with references to the specific passages supporting each claim. That turns document Q&A from "trust the summary" into "check the source," which is what research, legal, and compliance workflows actually require. Native PDF reading supplies the understanding; citations supply the audit trail.
+- **Pull out and condense the key points** — summarize the document, or extract the specific fields, figures, and clauses you name.
+- **Answer targeted questions** about the content, including details sitting in tables and footnotes that plain text extraction tends to mangle.
+- **Look at how the document is organized** — its sections, formatting, and cross-references — because the layout survives the trip.
+- **Handle many pages at once**, holding the entire document in context in one request instead of feeding it chunk by chunk.
+- **Read mixed pages as a whole**, where text, tables, charts, and photographs appear together, so a question whose answer spans a paragraph and its figure still works.
 
-Practical notes: validate file size before sending and split or compress oversized PDFs on your side; scanned-image PDFs work because CLD sees the pages visually, though very dense small print may benefit from higher-resolution source files; and remember that every page consumes input tokens, so a 200-page document is a significant prompt — measure cost on your real documents rather than assuming.
+Your prompting habits from earlier lessons carry over unchanged. Be specific about the output you want, spell out process steps for complicated analysis, and name the structure — a table, particular JSON fields — when another piece of code will consume the result. For extraction, say exactly which fields you want and what to do when one is missing, such as returning null instead of guessing. That single instruction prevents the most common failure mode.
+
+It is also worth pausing on how this changes the RAG picture from earlier in the course. If your document fits comfortably in context and you only have a handful of questions, sending the PDF directly is simpler and CLD sees everything: no chunking, no retrieval misses, layout intact. RAG still earns its complexity when your corpus is large, your questions are many, or per-query cost matters, because a whole PDF in every prompt bills its full token cost each time — though prompt caching, coming in Lesson 46, softens that when you query the same document repeatedly.
+
+The combination to remember is PDFs plus citations, which you will meet next. Turn citations on for the document part and CLD's answer comes back pointing at the specific passages behind each claim. That moves document Q&A from "trust the summary" to "check the source," which is what research, legal, and compliance work actually requires. Native PDF reading gives you the understanding; citations give you the audit trail.
 
 ## Key takeaways
 
