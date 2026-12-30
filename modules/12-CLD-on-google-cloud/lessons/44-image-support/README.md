@@ -13,74 +13,140 @@ By the end of this lesson you should be able to:
 - Apply structured prompting techniques to visual tasks.
 - Design a multi-step visual analysis prompt for a real application.
 
-## Vision as another content block
+Download the lesson's `images.zip`, unzip it, and keep the `images` folder beside your code; the course notebooks aren't included.
 
-CLD can analyze images included in your messages: describe them, compare several, count objects, read charts, assess scenes. Mechanically, an image is just another content block in a user message, sitting alongside text blocks. The conversation flow is unchanged — you send blocks, CLD replies with text about what it saw.
+CLD can analyze images in your messages in fairly rich ways: describe them, compare several, count objects, or run a more involved visual assessment.
 
-On Vertex Al, images travel as **base64-encoded data** inside the block. Read the file bytes, encode them, declare the media type:
+## Image Handling Basics
+
+Before you build anything, get clear on the limits:
+
+- One request can carry up to **100 images**, counted across every message.
+- Each image can be at most **10 MB** once base64 encoding has been applied.
+- A lone image can measure up to **8000 px** on a side.
+- When several images travel together, each side is capped at **2000 px**.
+- On Vertex Al, base64 is the way images are sent.
+- Token cost follows the dimensions: `tokens = ceil(width / 28) × ceil(height / 28)`.
+
+That last rule makes resizing a budget decision: a 1000×1000 image costs roughly 36 × 36 ≈ 1,300 tokens, and encoding inflates file size by about a third, so raw files need headroom under 10 MB. Shrink images to the smallest size preserving what your task needs — readable text, countable objects — rather than paying for unused pixels.
+
+To attach an image, place an image block in your user message next to your text blocks:
 
 ```python
 import base64
 
-def image_block(path, media_type="image/png"):
-    with open(path, "rb") as f:
-        encoded = base64.standard_b64encode(f.read()).decode("utf-8")
-    return {
-        "type": "image",
-        "source": {
-            "type": "base64",
-            "media_type": media_type,
-            "data": encoded,
-        },
-    }
+with open("photo.png", "rb") as f:
+    encoded = base64.standard_b64encode(f.read()).decode("utf-8")
 
-messages = [{
+messages.append({
     "role": "user",
     "content": [
-        image_block("property.png"),
-        {"type": "text", "text": "Describe the vegetation around the house."},
+        {
+            "type": "image",
+            "source": {
+                "type": "base64",
+                "media_type": "image/png",
+                "data": encoded,
+            },
+        },
+        {"type": "text", "text": "What is visible in this photo?"},
     ],
-}]
+})
 ```
 
-Order matters for readability of the prompt: image first, then the question about it, reads naturally and matches how you would brief a person.
+Image first, question after reads the way you'd brief a person, so keep that ordering.
 
-## Limits and token cost
+## Message Flow
 
-Know the envelope before building on it:
+Nothing about the conversation shape changes: your application sends image and text blocks together, and CLD answers with text about what it saw.
 
-- Up to **100 images** across all messages in one request.
-- At most **10 MB per image**, measured after base64 encoding (encoding inflates size by roughly a third, so the raw file must be smaller).
-- Maximum dimensions of **8000 px** per side for a single image, **2000 px** when sending multiple.
-- Images are billed as input tokens by area: approximately `ceil(width / 28) × ceil(height / 28)` tokens. A 1000×1000 image costs roughly 36 × 36 ≈ 1,300 tokens; a full-resolution photo costs far more.
+## Prompting Techniques
 
-The token formula makes resizing an economic decision. Downscale images to the smallest size that preserves the detail your task needs — legible text, countable objects, distinguishable features — and you cut cost and latency with no quality loss. Sending camera-original resolution "just in case" is paying for pixels the task never uses.
+Here is the point to internalize: with vision, your prompt quality decides your results. A short, casual question can return a poor answer even when the image itself is perfectly clear.
 
-## Prompting is the whole game
+Take a photo holding 12 marbles and ask, "How many marbles are in this image?" You may well get 13 back. Nothing is wrong with the picture; the method is missing. The fixes are the same prompt-engineering moves you use for text, and visual work needs them even more, because counting, comparing, and judging are exactly where unaided perception slips:
 
-The central lesson of vision work: **capability is not the bottleneck, prompting is.** Ask a bare question about a photo of twelve marbles — "How many marbles are in this image?" — and you may get thirteen. The image is clear; the method is missing. Every technique from the prompt-engineering section applies, and visual tasks need them more, not less, because counting, comparing, and judging are exactly where unaided perception slips.
+- Spell out guidelines and the steps of the analysis.
+- Show one-shot or multi-shot examples.
+- Split a complex task into smaller pieces.
 
-**Give a methodology.** Replace the bare question with a procedure: identify each marble one at a time, number them as you go, then verify by recounting in a different pattern — row by row from a corner — and only then state the total. The structured pass fixes the count.
+### Step-by-Step Analysis
 
-**Show an example.** Include a first image with its known answer stated in text ("the image above contains 11 marbles"), then the target image and the question. One-shot examples calibrate what counts as an instance and what answer format you expect, in vision just as in text.
+Instead of firing off the bare question, hand CLD a procedure to follow:
 
-**Decompose the judgment.** For anything resembling an assessment, break it into named steps with explicit criteria, and ask for a short finding per step before the final verdict. Decomposition forces attention onto each factor and makes the output auditable — you can see *why* the rating came out as it did.
+```text
+Work through this marble photo and pin down the exact count:
 
-## Worked example: satellite fire-risk assessment
+1. Pick out each marble individually, numbering them as you go.
+2. Check yourself a second way: start at the bottom-left and
+   sweep row by row, left to right.
 
-Insurers care whether trees overhang a home's roof, because overhanging canopy is a wildfire path to the structure. Sending inspectors to every property is slow; satellite imagery plus CLD can triage. A naive prompt — "rate this property's fire risk" — produces an ungrounded number. A structured prompt produces an assessment:
+What total do both passes agree on?
+```
 
-1. **Locate the residence:** the largest roofed structure, with residential cues like a driveway; distinguish it from garages and sheds.
-2. **Measure overhang:** identify trees whose canopy extends over the roof; estimate coverage in bands (0–25%, 25–50%, 50–75%, 75%+).
-3. **Assess vulnerability:** ember catch points, continuous fuel paths to the walls, branches near chimneys or vents.
-4. **Check defensible space:** whether canopies connect into continuous cover, and whether fuel ladders let ground fire climb.
-5. **Rate 1–4** against explicit definitions, from low risk (no overhang, clear space) to severe (majority of roof covered, vegetation against the structure), with one sentence of findings per step and the numeric rating last.
+That structure gets you the correct 12. Decomposition serves any judgment call the same way: named steps, explicit criteria, a brief finding per step before the verdict — forcing attention onto each factor and leaving an auditable trail.
 
-Run against a heavily tree-covered property, this framework yields a defensible "3 — high risk" with reasoning an underwriter can inspect. The pattern generalizes: identify the subject, measure the relevant features against bands, evaluate consequences, then score against written criteria. Any visual-inspection task — damage assessment, shelf compliance, document verification — fits the same skeleton.
+### One-Shot Examples
 
-## Practical cautions
+You can also teach by example, pairing images with text inside a single message:
 
-Validate media types against actual file content, not extensions. Strip or handle metadata deliberately; images can carry location data your application should not casually forward or log. And evaluate vision prompts like any other prompt: a labeled set of images with known answers, run before and after each prompt change. Visual accuracy feels obvious right up until you measure it.
+```text
+[Photo showing 11 marbles]
+
+There are 11 marbles in the photo above.
+
+[Photo showing 12 marbles]
+
+How many marbles does this one contain?
+```
+
+One worked example calibrates what counts as an instance and what answer shape you expect, and accuracy on the target image improves noticeably.
+
+## Real-World Example: Fire Risk Assessment
+
+Consider a practical use: automating wildfire risk checks for home insurance. Insurers often want trees trimmed back from a house, and visiting every property in person is slow. Satellite photos plus CLD can handle the triage.
+
+Your analysis looks for three warning signs: tightly packed trees crowding the home, access routes that would slow emergency crews, and branches reaching out over the roof itself.
+
+A vague request for a risk score gives you an ungrounded number. Instead, write a framework that walks through the property step by step:
+
+```text
+Assess the property in this satellite photo using these steps:
+
+1. Find the residence: the biggest roofed building, with
+   residential cues such as a driveway and regular shape,
+   set apart from garages, sheds, and pools.
+2. Check tree overhang: note any canopy extending over the
+   roof, estimate coverage in bands (0-25%, 25-50%,
+   50-75%, 75%+), and flag the densest areas.
+3. Judge fire exposure: look for ember catch points,
+   unbroken fuel paths to the walls, and branches near
+   chimneys, vents, or other roof openings; note anywhere
+   vegetation bridges wildland growth to the structure.
+4. Assess defensible space: see whether canopies merge
+   into continuous cover, and whether fuel ladders would
+   let ground fire climb into the trees and onto the roof.
+5. Assign a rating from 1 to 4:
+   1 (low) — no overhang, clear space around the home
+   2 (moderate) — under 25% overhang, canopies separated
+   3 (high) — 25-50% overhang, connected canopy, several
+      points of vulnerability
+   4 (severe) — over 50% overhang, dense growth against
+      the structure
+
+Write one sentence of findings for each step, and finish
+with the numeric rating.
+```
+
+On a property buried in trees, that framework yields a defensible "3 — high risk" with reasoning an underwriter can inspect. The skeleton generalizes — identify, measure against bands, evaluate, score against written criteria — to damage assessment, shelf compliance, and document verification alike.
+
+Before you ship: validate media types against file content, not extensions; handle metadata deliberately, since images can carry location data; and evaluate vision prompts on a labeled image set before and after each change. Visual accuracy feels obvious until you measure it.
+
+The takeaway: CLD's vision is genuinely capable, but it rewards the same careful prompt design as any complex task. Spend your effort on detailed, structured prompts instead of hoping simple questions will do.
+
+## Downloads
+
+The lesson's sample images archive holds an `images` folder with seven satellite photos of houses, ready for the fire-risk exercise.
 
 ## Key takeaways
 

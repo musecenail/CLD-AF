@@ -13,53 +13,74 @@ By the end of this lesson you should be able to:
 - Build a BM25 index with the same interface as the vector index.
 - State why hybrid search combines both methods instead of choosing one.
 
-## Where meaning-based search lets you down
+When you build a RAG pipeline, you soon hit a case semantic search handles badly: a question that hinges on one exact string. For that, you add a second kind of search — lexical search, powered by an algorithm called BM25 — alongside the embeddings you already have.
 
-Semantic search is excellent at "find text about this topic" and surprisingly weak at "find text containing this exact string." Ask about a specific incident identifier — say `INC-2023-Q4-011` — and the embedding of your question is dominated by the surrounding words: incident, happened, quarter. Sections discussing incidents in general may outrank the sections that actually mention that identifier, even though the identifier is the entire point of the question.
+## The Problem with Semantic Search Alone
 
-The failure is structural, not a tuning problem. Embeddings deliberately blur exact tokens into topical meaning; rare identifiers, part numbers, error codes, names, and quoted phrases are precisely the tokens whose exact identity carries the information. A search method that respects exact terms is not a nostalgic extra — it covers the semantic method's blind spot.
+Suppose you ask about one specific incident, `INC-2023-Q4-011`. That identifier appears in the sections you want, yet semantic search can return merely topically similar sections that never mention it — Cybersecurity and Financial Analysis, say, instead of Cybersecurity and Software Engineering.
 
-## Lexical search and BM25
+Why does this happen? Embeddings are built to capture meaning, and they deliberately blur exact tokens into that meaning. The surrounding words in your question — incident, happened, quarter — can dominate the vector, so general discussion of incidents outranks the passage carrying the one string that matters.
 
-**Lexical search** matches on the words themselves. The workhorse algorithm is **BM25** (Best Match 25), a ranking function from information retrieval that scores a document against a query by looking at each query term:
+This is structural, not a tuning bug. Rare identifiers, part numbers, error codes, names, and quoted phrases are exactly the tokens whose precise identity is the information. You need a method that respects the words themselves.
 
-1. **Tokenize** the question into terms.
-2. **Term frequency:** how often does each term appear in this chunk? More occurrences suggest the chunk is about that term — with diminishing returns, so the tenth occurrence adds far less than the second.
-3. **Inverse document frequency:** how rare is the term across the whole corpus? A term appearing in nearly every chunk ("the", "report", "year") discriminates nothing and is weighted near zero. A term appearing in two chunks (`INC-2023-Q4-011`) is a fingerprint and is weighted heavily.
-4. **Length normalization:** longer chunks contain more terms by chance, so scores are adjusted so bulk alone does not win.
+## Hybrid Search Strategy
 
-Multiply those intuitions together per term, sum over the query, and rank chunks by total score. The elegance of BM25 is that rarity weighting emerges from corpus statistics: you never maintain a stopword list or tell it identifiers matter — a term that appears almost nowhere automatically dominates the ranking when it does appear.
+The fix is not to replace semantic search. You run two searches side by side and merge what they return:
 
-That also implies a dependency: BM25 needs corpus statistics, so the index must be built over the full chunk set before searching, and scores shift as the corpus grows. Like embeddings, it is an offline indexing step with a fast query path.
+- **Semantic search** — embeddings and a vector store, matching on meaning
+- **Lexical search** — classic text search, matching on exact terms
+- **Merge results** — combine both lists so you get better coverage than either alone
 
-## Implementing it beside the vector index
+Each method fails on the opposite input: conceptual questions favor vectors, exact-term questions favor lexical search, and most real questions carry both signals.
 
-The course wraps BM25 in an index class mirroring the vector index interface — add documents, then search with a query string and a result count:
+## How BM25 Works
+
+BM25 — short for Best Match 25 — is the standard lexical ranking algorithm in RAG pipelines. It scores each chunk against your query term by term. Here is the shape of it:
+
+1. **Tokenize the query** — split the question into individual terms.
+2. **Count term frequency** — check how often each term appears in a chunk. More occurrences suggest the chunk is about that term, but with diminishing returns: the tenth occurrence adds far less than the second.
+3. **Weight terms by rarity** — a term's importance comes from how rare it is across the whole corpus, its inverse document frequency. Words that appear nearly everywhere, like "the" or "report", discriminate nothing and get weighted near zero. A term found in only a couple of chunks gets weighted heavily.
+4. **Find best matches** — rank chunks by the summed score, favoring chunks with more of the higher-weighted terms. Scores are also adjusted for chunk length, so a long chunk does not win just by containing more words by chance.
+
+In "a INC-2023-Q4-011", "a" might appear five times and matter little; the identifier appears once and matters enormously. That weighting emerges from corpus statistics — no stopword list, and no need to tell BM25 identifiers matter.
+
+Two consequences follow. First, BM25 needs those corpus statistics, so you build the index over the full chunk set before you search, and scores shift as the corpus grows. Like embedding, it is an offline indexing step with a fast query path.
+
+Second, tokenization is a design decision: BM25 only sees your tokenizer's terms. Is `INC-2023-Q4-011` one token or four? Either works if indexing and querying split consistently. Give code identifiers, SKUs, and filenames a deliberate choice, and inspect tokens first when lexical search mysteriously misses.
+
+## Implementing BM25 Search
+
+You set BM25 up the same way you set up your semantic index — create the store, add your chunks, then search:
 
 ```python
+# Create a BM25 store
 lexical = BM25Index()
+
+# Add documents to the store
 for chunk in chunks:
     lexical.add_document({"content": chunk})
 
-hits = lexical.search("What happened with INC-2023-Q4-011?", k=3)
+# Search the store
+hits = lexical.search("What happened with INC-2023-Q4-011?", 3)
 for document, score in hits:
     print(f"score={score:.2f}", document["content"][:120].replace("\n", " "))
 ```
 
-Two interface details matter for what comes next:
+Both indexes expose `add_document()` and `search()`. Underneath, the vector `search` takes an embedding while BM25's takes raw text (tokenization is internal) — a wrapper will hide that next lesson.
 
-- The vector index's `search` takes an embedding; the BM25 index's takes raw text, because tokenization is internal. A unifying wrapper will hide that difference.
-- Scores are not comparable across methods. BM25 scores are unbounded relevance weights; vector results are cosine distances. Any attempt to merge by comparing raw numbers is meaningless — the next lesson merges by *rank* instead.
+Also keep in mind that the scores are not comparable across methods. BM25 scores are unbounded relevance weights; vector results come back as cosine distances. Comparing the raw numbers to merge the lists would be meaningless — you merge by rank instead, as you will see next.
 
-Run the incident query through both indexes and compare. Where semantic search returned topically plausible but identifier-free sections, BM25 puts the chunks actually containing `INC-2023-Q4-011` at the top. Neither result set is "the truth" — each is one lens. Questions phrased conceptually favor the vector lens; questions anchored on exact terms favor the lexical one; most real questions contain both signals.
+## Better Search Results
 
-## Tokenization is a design decision
+Now run that same incident query through BM25. Where semantic search returned topically plausible sections with no identifier in them, BM25 puts the chunks that actually contain `INC-2023-Q4-011` at the top.
 
-BM25 sees the world through its tokenizer, so how text is split into terms shapes what can match. Identifiers with hyphens, underscores, or mixed case raise real questions: is `INC-2023-Q4-011` one token or four? If the tokenizer splits on hyphens at index time but a user pastes the full identifier, matching still works if the query is split the same way — consistency between indexing and querying is what counts. Code identifiers, SKUs, and filenames each deserve a deliberate tokenization choice rather than a default split on whitespace and punctuation. When lexical search mysteriously misses, inspect the tokens before blaming the algorithm.
+The algorithm has recognized the identifier as a rare, important term, so documents containing it rank well above documents that only share the common words from your question.
 
-## Why hybrid, not either/or
+## Next Steps
 
-It is tempting to pick the method that wins your demo query. Resist: the two methods fail on opposite inputs, so running both and merging results — **hybrid search** — is more robust than either alone across the long tail of real questions. The architecture is simple: same chunks into both indexes at build time; at query time, search both in parallel and fuse the ranked lists. Fusion is the only non-obvious step, and it is the next lesson.
+You now have both systems working independently: semantic search for contextual understanding, lexical search for the precision of exact term matching.
+
+Next, you merge their results into one hybrid pipeline. Their similar APIs make parallel querying and combining ranked lists straightforward.
 
 ## Key takeaways
 

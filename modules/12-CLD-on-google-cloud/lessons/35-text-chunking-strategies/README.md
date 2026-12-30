@@ -13,27 +13,35 @@ By the end of this lesson you should be able to:
 - Implement character chunking with overlap, section chunking, and sentence chunking.
 - Choose a strategy based on how predictable your documents are.
 
-## Why chunking is the load-bearing step
+Before you start, grab `report.zip` from the Downloads section at the end of the lesson, unzip it, and put `report.md` next to your code. You'll chunk that report as you go.
 
-Chunking looks like a preprocessing detail, but it quietly decides what your RAG system can ever find. Retrieval can only return whole chunks, so a chunk is the unit of relevance: if a chunk mixes two topics, it is a mediocre match for questions about either; if it splits one idea across a boundary, neither half may look relevant on its own.
+Chunking is one of the most critical steps in your RAG pipeline, even though it looks like a preprocessing detail. How you break up documents shapes everything downstream. Choose poorly and you'll insert irrelevant context into your prompts — and your Al will give completely wrong answers with total confidence.
 
-Consider a report containing both a medical-research section and a software-engineering section, where the medical text happens to call a pathogen a "bug" and the engineering text talks about "infection vectors" in distributed systems. A user asking how many bugs the engineers fixed needs the engineering chunk — but a careless chunker, or a naive keyword match, can easily surface the medical one. The model then answers confidently from the wrong section. Nothing downstream can rescue that: the prompt contains the wrong evidence.
+Here's why. Suppose your document has a medical research section and a software engineering section. The medical text happens to call a pathogen a "bug," while the engineering text talks about "infection vectors" in distributed systems. Now a user asks, "How many bugs did engineers fix this year?"
 
-The goal, then, is chunks that are **semantically coherent** — each one about one thing, carrying enough of its own context (a heading, a subject, a timeframe) to make sense when read in isolation inside a prompt.
+If your chunks are sloppy, that question can easily pull back the medical section, purely because it contains the word "bug" in a different sense. CLD then answers from the wrong evidence, and nothing downstream can rescue you — the prompt already holds the wrong material.
 
-## The three families
+That's the core idea to carry through this lesson: retrieval can only return whole chunks, so a chunk is your unit of relevance. Mix two topics in one chunk and it's a mediocre match for questions about either. Split one idea across a boundary and neither half may look relevant on its own. Your goal is chunks that stay **semantically coherent** — each one about one thing, carrying enough of its own context, like a heading or a timeframe, to make sense when CLD reads it in isolation.
 
-- **Size-based:** cut text into pieces of roughly equal length.
-- **Structure-based:** cut where the document itself has joints — headings, paragraphs, sections.
-- **Semantic-based:** group sentences by meaning using NLP similarity.
+## Three Main Chunking Strategies
 
-Each trades simplicity against quality differently.
+You have three main approaches to choose from, and each trades simplicity against quality differently:
 
-## Size-based chunking, and why overlap exists
+- **Size-based:** divide your text into strings of roughly equal length
+- **Structure-based:** split where your document already has joints — headers, paragraphs, sections
+- **Semantic-based:** group related sentences by meaning, using NLP techniques
 
-The simplest scheme slices the text every N characters. It never fails, works on any input, and is trivial to implement. Its flaws are equally plain: boundaries land mid-word and mid-sentence, and a chunk may lose the heading that explained what it was about. A chunk beginning "…ant strides were made" is hard to match and hard to interpret.
+Let's take them one at a time.
 
-The standard repair is **overlap**: each chunk repeats some characters from its neighbor, so material near a boundary appears intact in at least one chunk and headings are more likely to travel with their content. Overlap costs a little storage and prompt space; it buys back much of the context that blind slicing destroys.
+## Size-Based Chunking
+
+This is the most straightforward approach you can take. You simply cut your document into chunks of about the same character or word count. It's easy to implement, it never really fails, and it works reliably across just about any document type you throw at it.
+
+The downsides are just as plain. Your cuts land wherever the count runs out, so words get sliced in two — one chunk ends with "signific" and the next begins "ant strides were made." Worse, a chunk may lose the section header that explained what it was about, leaving you with text that's hard to match and hard to interpret.
+
+Your fix for this is **overlap**. You let each chunk repeat some characters from its neighbor, so material near a boundary appears intact in at least one chunk and headings are more likely to travel with their content. Overlap costs you a little storage and prompt space, and in return it buys back much of the context that blind slicing destroys.
+
+Here's a basic character-based chunker with overlap:
 
 ```python
 def split_by_chars(text, size=800, overlap=120):
@@ -49,11 +57,13 @@ def split_by_chars(text, size=800, overlap=120):
     return chunks
 ```
 
-Two parameters, two failure modes. Chunks that are too large retrieve a lot of irrelevant text alongside the answer; too small, and each chunk lacks the surrounding sentences that disambiguate it. Overlap that is too generous floods results with near-duplicates. There is no universal setting — you tune against your own documents and questions.
+You have two parameters here, and each has a failure mode. Make your chunks too large and you'll retrieve a lot of irrelevant text alongside the answer. Make them too small and each one lacks the surrounding sentences that disambiguate it. Get too generous with overlap and your results flood with near-duplicates. There's no universal setting — you'll tune these against your own documents and questions.
 
-## Structure-based chunking
+## Structure-Based Chunking
 
-When documents have reliable structure, use it. A markdown report already knows where its sections begin; splitting on headings yields chunks that match how the author organized the material, headings included.
+Now let's use the organization your documents already have. If you're working with markdown, you can split on headers. With other formats, you might split on paragraphs or whatever structural elements the format guarantees.
+
+When you have real guarantees about structure, this works beautifully: your chunks match how the author organized the material, headings included. Here's the markdown version:
 
 ```python
 import re
@@ -64,21 +74,27 @@ def split_by_heading(markdown_text):
     return [p.strip() for p in parts if p.strip()]
 ```
 
-Note the lookahead: the heading remains attached to the text it introduces, which is exactly the context a retrieved chunk needs. The same idea applies to paragraphs, list items, or HTML elements — whatever joints your format guarantees.
+Notice the lookahead: it keeps each heading attached to the text it introduces — exactly the context a retrieved chunk needs.
 
-The limitation is the guarantee itself. Plain-text dumps, scanned PDFs, and user uploads often have no consistent markers, and a structure-based splitter degrades to returning one giant chunk. Structure-based chunking is the best option *when the structure is real*; it is a liability when you merely hope it is.
+The major limitation is the guarantee itself. Plenty of documents don't have consistent structure — plain text dumps, scanned PDFs, and user uploads often have no clear markers to split on, and your splitter quietly degrades into returning one giant chunk. So structure-based chunking is your cleanest option *when the structure is real*, and a liability when you're merely hoping it is.
 
-Sections can also be uneven — one heading might govern three pages. In practice, structure-based splitting is often combined with a size cap: split on headings first, then subdivide any section that is still too long.
+Watch out for uneven sections, too. One heading might govern three pages. In practice you'll often combine approaches: split on headings first, then subdivide any section that's still too long with a size cap.
 
-## Semantic-based chunking
+## Semantic-Based Chunking
 
-The most sophisticated family measures meaning directly: split the text into sentences, embed or otherwise compare them, and group adjacent sentences that are about the same thing, starting a new chunk where the topic shifts. Done well, boundaries fall where a human editor would put them.
+This is the most sophisticated of the three. Instead of counting characters or trusting headers, you analyze meaning directly. Typically you'll:
 
-The price is complexity and compute — you are running an NLP pipeline over every document before indexing even begins, and tuning similarity thresholds that behave differently across domains. For most applications the simpler strategies get you nearly all of the quality; semantic chunking is worth its cost when documents are long, unstructured, and topically dense, and when retrieval quality is the product's main differentiator.
+- Break your text into sentences
+- Use NLP techniques to measure how similar neighboring sentences are in meaning
+- Group related sentences into coherent chunks, starting a new chunk where the topic shifts
 
-## A practical middle ground: sentence chunking
+Done well, your boundaries fall where a human editor would put them, and you get the highest-quality chunks of the three approaches.
 
-Grouping whole sentences avoids mid-word cuts without needing document structure or embeddings. Split into sentences, pack a fixed number per chunk, and overlap by a sentence or two so boundary context survives:
+You pay in complexity and compute: an NLP pipeline over every document, plus similarity thresholds that behave differently across domains. For most applications the simpler approaches work well enough. Reach for semantic chunking when documents are long, unstructured, and topically dense, and retrieval quality differentiates your product.
+
+## Practical Implementation
+
+Here's a sentence-based chunker that gives you a good middle ground. You group whole sentences, so you never cut mid-word, and you overlap by a sentence or two so boundary context survives — all without needing document structure or embeddings:
 
 ```python
 import re
@@ -93,18 +109,18 @@ def split_by_sentences(text, per_chunk=6, overlap=1):
     return chunks
 ```
 
-Sentence splitting with a regex is imperfect — abbreviations and decimals will occasionally fool it — but the errors are benign: a slightly early or late boundary, not a mangled chunk.
+Splitting sentences with a regex isn't perfect — abbreviations and decimals will occasionally fool it — but the errors are benign. You get a boundary that's slightly early or late, not a mangled chunk.
 
-## Choosing, then iterating
+## Choosing the Right Strategy
 
-Match the strategy to what you know about the corpus:
+Your choice depends entirely on what you know about your corpus:
 
-- **Consistent structure** (markdown, well-formed HTML, templated reports): structure-based, with a size cap for oversized sections.
-- **Mixed or prose-heavy documents:** sentence-based chunking is a dependable default.
-- **Code and dense technical text:** character-based slicing is the most predictable, since sentence and heading assumptions break down.
-- **Completely unknown formats:** character-based with overlap is the safe floor.
+- **Consistent document structure** (markdown, well-formed HTML, templated reports): use structure-based chunking for the cleanest results, with a size cap for oversized sections
+- **Mixed document types** or prose-heavy documents: sentence-based chunking is a dependable default
+- **Code or technical content:** character-based chunking is most reliable, since sentence and heading assumptions break down
+- **Unknown document formats:** character-based chunking with overlap is your safest bet
 
-Finally, treat chunking as an experiment, not a decision you make once. Index a sample, ask questions whose answers you know, inspect which chunks come back, and adjust size, overlap, or strategy. The best chunking strategy is an empirical property of your data, not a property of the algorithm.
+Finally, chunking is iterative, not a one-time decision. Start simple, index a sample, ask questions whose answers you know, inspect the chunks that come back, and refine. The "best" strategy is an empirical property of your data — chunking quality is measured, not assumed.
 
 ## Key takeaways
 

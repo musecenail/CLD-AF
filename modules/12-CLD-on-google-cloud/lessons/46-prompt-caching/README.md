@@ -13,46 +13,61 @@ By the end of this lesson you should be able to:
 - State how prompt caching reuses prior processing, and its lifespan and matching rules.
 - Identify the application patterns that benefit most.
 
-## The work before the words
+Prompt caching makes CLD faster and cheaper by letting it reuse computational work from earlier requests. Rather than discarding everything it did to process your input, CLD can hold onto that work and pull it back up when similar content arrives again.
 
-When your request arrives, CLD does not start writing immediately. It first processes the input: tokenizing the prompt into units, computing representations for those tokens, and building up contextual understanding of how they relate — the expensive groundwork that generation then stands on. Only after that preprocessing does output begin.
+## How CLD Normally Processes Requests
 
-Here is the wasteful part: when the response is sent, all of that preprocessing is discarded. The next request starts from a blank slate, even if it contains much of the same material.
+To see why that matters, start with an ordinary request and no caching. Say you send one user message asking CLD to summarize a long text.
 
-## Why repetition is the normal case
+CLD doesn't begin writing right away. First it does a substantial amount of preprocessing on what you sent:
 
-Consider the most ordinary interaction there is — a conversation. Your follow-up request must include the original user message, CLD's previous reply, and your new message, because the API is stateless and history is how context persists. So the long document you asked CLD to summarize in turn one is sent again in turn two, and turn three, and every turn after — and each time, CLD re-tokenizes and re-processes the identical text from scratch.
+- It tokenizes your prompt, splitting the text into smaller units.
+- It builds embeddings for those tokens — mathematical representations of each one.
+- It layers in context, so each token is understood in light of the text around it.
+- Only after all of that does it generate the actual output.
 
-The same pattern appears everywhere: a fixed system prompt on every request, the same tool schemas attached to every call, the same reference document behind a question-answering interface, the same few-shot examples in every classification. Real applications resend large, stable prefixes constantly. Without caching, you pay full processing price for that stability on every single call, in both money and latency.
+That groundwork is the expensive part, and generation stands on top of it. Then, once your response has been sent, CLD throws the whole lot away. The next request starts from a blank slate, even if it contains much of the same material.
 
-## How caching changes the flow
+## The Problem with Repeated Content
 
-**Prompt caching** keeps the preprocessing work instead of discarding it. The pattern has two beats:
+Here is where the waste creeps in. Picture an ordinary conversation. The API is stateless, so your follow-up request has to carry the history with it:
 
-1. **First request:** CLD processes the marked content and *writes* the resulting work to a cache.
-2. **Later requests:** when the same content appears again, CLD *reads* the stored work and skips reprocessing it, proceeding straight to what is new.
+- Your original user message, long text and all.
+- CLD's previous response.
+- Your new follow-up message.
 
-Think of the cache as a lookup table keyed by content: "I have processed exactly this before; here is the result." The next lesson covers how you mark what to cache; this lesson is about when the mechanism pays.
+CLD now reprocesses that original message from scratch — re-tokenizing and re-contextualizing the identical text it analyzed moments earlier. And it happens again on turn three, and every turn after that.
 
-## Benefits
+Conversations are only the most obvious case. The same pattern shows up everywhere: a fixed system prompt riding on every request, identical tool schemas attached to every call, one reference document behind a question-answering interface, the same few-shot examples in every classification. Real applications resend large, stable prefixes constantly, and without caching you pay full processing price for that stability on every single call, in both money and latency.
 
-- **Lower cost.** Cached input tokens are billed at a reduced rate compared with fresh processing, because the expensive work is not repeated.
-- **Lower latency.** Skipping preprocessing of a long prefix shortens time-to-first-token, which users feel directly in interactive applications.
-- **No behavior change.** Caching is an optimization of identical computation, not an approximation — answers are what they would have been anyway. That makes it unusually safe to adopt: you are not trading quality for speed.
+## How Prompt Caching Solves This
 
-## Limitations that shape usage
+Prompt caching keeps the preprocessing work instead of discarding it. The flow has two beats:
 
-- **Short lifespan.** Cache entries live about **five minutes** (refreshed by use). Caching therefore serves bursts of related activity — an active conversation, a batch of questions over one document — not content reused hours apart. Design for the window: it rewards applications where the same prefix recurs frequently in a short span.
-- **Exact matching.** Reuse requires the content to be identical. Change a character in the cached prefix and it is a different entry, processed fresh. Stability is the prerequisite — which is why system prompts, tool definitions, and documents are ideal candidates and per-request dynamic content is not.
-- **Prefix structure.** Because reuse is about identical leading content, *ordering* matters: stable material belongs early in the request, volatile material late. The next lesson makes this precise with breakpoints.
+1. **Initial request:** CLD processes the content you've marked and *writes* the resulting work into a cache.
+2. **Follow-up requests:** when that same content shows up again, CLD *reads* the stored work and skips reprocessing it, moving straight on to whatever is new.
 
-## Where it shines
+Think of the cache as a lookup table keyed by content: "I've processed exactly this before — here is the result." The next lesson covers how you mark what gets cached; this one is about when the mechanism pays.
 
-Prompt caching is close to free money in the patterns that dominate production use: chatbots carrying long histories, document Q&A where one corpus backs many questions, agents resending tool schemas every step, and pipelines applying one large instruction set to many inputs. If your requests share a substantial, stable prefix and arrive in clusters, caching should be on. If every request is unique and isolated, it will simply never hit — harmless, but pointless.
+## Key Benefits and Limitations
 
-A concrete way to feel the economics: imagine a support agent whose system prompt and tool schemas total several thousand tokens, handling a conversation of twenty turns. Without caching, that fixed prefix is processed twenty times; with caching, it is processed once and read back nineteen times at the reduced rate, and every turn also starts generating sooner. Multiply by thousands of concurrent conversations and the prefix — not the user's actual words — was quietly the dominant cost all along. Caching is how you stop paying it repeatedly.
+The advantages are straightforward:
 
-The mental model to keep: preprocessing is work; work on identical input is repeatable; caching is memoization for that work, with a five-minute memory. The engineering is in arranging your requests so the repeatable part is large, early, and stable — which is exactly what the rules in the next lesson formalize.
+- **Faster responses:** skipping preprocessing on a long prefix shortens time-to-first-token, which users feel directly in interactive applications.
+- **Lower costs:** cached input tokens are billed at a reduced rate, because the expensive work isn't repeated.
+- **Automatic optimization:** the first request writes to the cache and later ones read from it, with no change in behavior. Caching reuses identical computation rather than approximating it, so answers are what they would have been anyway — you aren't trading quality for speed.
+
+The limitations shape how you use it:
+
+- **Short lifespan:** entries live about **five minutes**, refreshed by use. Caching serves bursts of related activity — an active conversation, a batch of questions over one document — not content reused hours apart.
+- **Exact matches required:** change a character in the cached prefix and it's a different entry, processed fresh. Stability is the prerequisite, which is why system prompts, tool definitions, and documents make ideal candidates while per-request dynamic content does not.
+- **Ordering matters:** because reuse hinges on identical leading content, stable material belongs early in your request and volatile material late. The next lesson makes this precise with breakpoints.
+
+That combination fits the patterns that dominate production use: chatbots carrying long histories, document Q&A where one corpus backs many questions, agents resending tool schemas at every step, and pipelines applying one large instruction set to many inputs. If your requests share a substantial, stable prefix and arrive in clusters, caching should be on. If every request is unique and isolated, it will simply never hit — harmless, but pointless.
+
+To feel the economics, imagine a support agent whose system prompt and tool schemas total several thousand tokens, handling a twenty-turn conversation. Without caching, that fixed prefix is processed twenty times. With caching, it's processed once and read back nineteen times at the reduced rate, and every turn starts generating sooner. Multiply by thousands of concurrent conversations and the prefix — not the user's actual words — was quietly your dominant cost all along.
+
+Keep this mental model: preprocessing is work, work on identical input is repeatable, and caching is memoization for that work with a five-minute memory. Your engineering job is arranging requests so the repeatable part is large, early, and stable — exactly what the rules in the next lesson formalize.
 
 ## Key takeaways
 

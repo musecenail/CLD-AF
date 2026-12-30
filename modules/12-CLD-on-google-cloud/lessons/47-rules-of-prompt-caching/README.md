@@ -13,83 +13,89 @@ By the end of this lesson you should be able to:
 - Account for the tools → system → messages ordering when placing breakpoints.
 - Apply the minimum-length rule and verify caching via usage fields.
 
-## Breakpoints: caching is opt-in, per block
+Prompt caching works by storing the computational work CLD does on your messages so later requests can reuse it, which makes those requests both cheaper and faster to run.
 
-Nothing is cached automatically. You mark where caching should happen by attaching a **cache breakpoint** — a `cache_control` field — to a content block. The semantics are prefix-based: everything up to and including that block is eligible for caching, and a later request reuses it only if that entire prefix is **identical**.
+The rhythm is simple: your first request writes to the cache, and follow-ups read from it. Entries live for about five minutes, so the feature only helps when you keep sending the same content — which, in real applications, happens all the time.
 
-Attaching the marker requires the longhand block form. A shorthand string message has nowhere to put the field:
+## Cache Breakpoints
+
+Nothing gets cached on its own. You opt in by adding a **cache breakpoint** to a block by hand. Everything before that breakpoint becomes eligible for caching, and a later request can only use the entry if the content up to and including the breakpoint is identical.
+
+Attaching a breakpoint means writing your text blocks in longhand. The shorthand string form has nowhere to put the extra field:
 
 ```python
-# Shorthand: no place for cache_control
-{"role": "user", "content": "Summarize the attached report."}
+# Shorthand — no place for a breakpoint
+user_message = {"role": "user", "content": "Hi there!"}
 
-# Longhand: breakpoint attached to the text block
-{
+# Longhand — breakpoint attached to the text block
+user_message = {
     "role": "user",
     "content": [
         {
             "type": "text",
-            "text": "Summarize the attached report. ...",
+            "text": "Hi there!",
             "cache_control": {"type": "ephemeral"},
         }
     ],
 }
 ```
 
-`"ephemeral"` is the cache type: short-lived, matching the roughly five-minute lifespan from the previous lesson.
+The `"ephemeral"` type marks the entry as short-lived, matching that roughly five-minute lifespan.
 
-## Breakpoints span the whole request
+## How Cache Breakpoints Work
 
-A breakpoint is not scoped to its message. Place one on the last block of a long first user message, and the cached prefix covers that message; in a follow-up request that repeats the message and adds more, CLD reads the cached work for the repeated part and processes only the new tail. Assistant messages can carry breakpoints too, which is how a growing conversation history gets cached incrementally: mark the end of the stable history, and each turn reuses everything before the newest exchange.
+A breakpoint isn't scoped to its own message — it spans the request, and assistant messages can carry one too. Wherever you place it, everything up to that point is what gets cached. And the rule bears repeating: the content has to be identical for the cache to be used.
 
-You may place up to **four breakpoints** in one request. Multiple breakpoints create multiple cached prefixes of increasing length, so a later request can reuse the longest one that still matches — valuable when parts of your prefix change at different rates.
+So put a breakpoint at the end of a long first user message, and a follow-up that repeats that message and adds more will read the cached work for the repeated part and process only the new tail. Marking the end of a stable conversation history works the same way, letting each turn reuse everything before the newest exchange.
 
-## The best candidates: tools and system prompts
+## Breakpoint Location
 
-Breakpoints are not limited to messages. Tool definitions and system prompts accept them, and these are usually the highest-value placements because they are large and almost never change between requests:
+Text blocks aren't your only option. System prompts and tool definitions accept breakpoints as well, and they're usually your best candidates — large, and almost never changing between requests:
 
 ```python
+# Breakpoint on the last tool definition
 tools = [
-    lookup_order_schema,
-    issue_refund_schema,
+    add_duration_to_datetime_schema,
+    get_current_datetime_schema,
     {
         "name": "set_reminder",
         "description": "Schedule a reminder for the user.",
         "input_schema": {"type": "object", "properties": {}},
-        "cache_control": {"type": "ephemeral"},   # on the LAST tool
+        "cache_control": {"type": "ephemeral"},
     },
 ]
 
+# Breakpoint on the system prompt
 system = [
     {
         "type": "text",
-        "text": "You are a support specialist for ...",
+        "text": "You are a senior software engineer...",
         "cache_control": {"type": "ephemeral"},
     }
 ]
 ```
 
-Note the placement on the last tool: since a breakpoint caches everything up to it, marking the final tool definition caches the entire tool list. Marking the first would cache only that one.
+Notice the marker sits on the final tool. Since a breakpoint caches everything up to it, that placement covers your whole tool list; marking the first tool would cache only that one.
 
-## Ordering: tools, then system, then messages
+## Cache Ordering
 
-Behind the scenes, the request is assembled in a fixed order — **tool definitions first, then the system prompt, then the messages** — regardless of the order of keys in your JSON. Prefix logic follows that assembly order, with consequences worth internalizing:
+Behind the scenes, your request is assembled in a fixed order — **tool definitions first, then the system prompt, then the messages** — no matter how the keys are arranged in your JSON. Prefix logic follows that assembly order, and it shapes what each breakpoint actually buys you.
 
-- A breakpoint on the last tool caches tools only; system and messages are processed fresh. That is the right granularity if your system prompt changes per user but tools are global.
-- A breakpoint on the system prompt caches tools *and* system together, because tools precede it in the assembled prefix. If tools change, the system cache entry no longer matches either.
-- A breakpoint late in the messages caches everything before it — the maximum reuse, and the most fragile, since any earlier change invalidates the match.
+You can place up to **four breakpoints** in a request, creating several cached prefixes of increasing length, so a later request reuses the longest one that still matches. That's valuable when parts of your prefix change at different rates, and it gives you fine-grained control over what gets cached based on what actually changes in your application:
 
-Design breakpoints from most-stable to least-stable along that order, and remember that a change anywhere in a prefix breaks every breakpoint at or after it. This is also why dynamic values — timestamps, user names, session IDs — must never be interpolated into early, cached content; one varying character poisons the whole prefix.
+- A breakpoint on your last tool caches the tools only; system and messages are processed fresh. That's the right granularity if your system prompt varies per user but your tools are global.
+- A breakpoint on the system prompt caches tools *and* system together, because tools precede it in the assembled prefix. Change the tools and the system entry stops matching too.
+- A breakpoint late in the messages caches everything before it — maximum reuse, and the most fragile, since any earlier change invalidates the match.
 
-## The minimum-length rule
+Design from most stable to least stable along that order, and remember that a change anywhere in a prefix breaks every breakpoint at or after it. It's also why dynamic values — timestamps, user names, session IDs — must never be interpolated into early, cached content. One varying character poisons the whole prefix.
 
-Short prefixes are not cached at all. The threshold depends on the model; for the Haiku-class model used in this course it is **4,096 tokens**, counted over the whole prefix up to the breakpoint, not per block. A breakpoint after "Hi there!" caches nothing — silently. No error is returned; the request simply processes normally.
+## Minimum Content Length
 
-Silence makes verification your job. The response's usage object reports `cache_creation_input_tokens` (tokens written to cache on this request) and `cache_read_input_tokens` (tokens served from cache). Both at zero means nothing was cached or reused — your prefix is too short, changed, or expired. Log these fields from day one; caching you cannot observe is caching you cannot tune.
+Short prefixes aren't cached at all. The threshold depends on the model; for CLD Haiku 4.5, the model this course uses, the content must reach at least **4,096 tokens**. That count covers the whole prefix up to your breakpoint — the sum of everything you're trying to cache — not each block individually.
 
-## Putting the rules together
+A message like "Hi there!" falls far short, and the failure is silent: no error comes back, and the request simply processes normally. So verification is your job. Check the response's usage object, where `cache_creation_input_tokens` reports tokens written to the cache on this request and `cache_read_input_tokens` reports tokens served from it. Both at zero means nothing was cached or reused — your prefix was too short, changed, or expired. Log these fields from day one; caching you can't observe is caching you can't tune.
 
-Effective prompt caching is mostly request hygiene: stable content first, breakpoints at stability boundaries (end of tools, end of system, end of shared document or history), dynamic content last and uncached, prefixes long enough to clear the minimum, and usage logging to prove hits are happening. The next lesson wires this into a chat function so it happens by default.
+Effective prompt caching is mostly request hygiene: stable content first, breakpoints at stability boundaries (end of tools, end of system, end of a shared document or history), dynamic content last and uncached, prefixes long enough to clear the minimum, and usage logging to prove hits are happening. The next lesson wires this into a chat function so it happens by default.
 
 ## Key takeaways
 

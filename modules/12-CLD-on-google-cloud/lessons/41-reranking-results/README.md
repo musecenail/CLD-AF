@@ -13,84 +13,114 @@ By the end of this lesson you should be able to:
 - Justify returning IDs instead of full chunk text.
 - Weigh reranking's accuracy gain against latency and cost.
 
-## The ranking is better, but still not reading
+Your hybrid retrieval works well now, but it still has rough edges. Search for "what did the eng team do with INC-2023-Q4-011?" and you would expect the Software Engineering section to come first — it is the one that talks about the engineering team and the incident together. Instead, the Cybersecurity section still ranks ahead of it.
 
-Hybrid retrieval fixed the incident-ID query — mostly. Ask a slightly different question, "what did the engineering team do about `INC-2023-Q4-011`?", and the cybersecurity section still ranks above software engineering, even though the question is explicitly about the engineering team's involvement. Both indexes did their jobs: the identifier matched, the topic matched. What neither index does is *read* — neither weighs the phrase "engineering team" against each candidate's actual content and intent.
+Neither index reads: neither weighs "engineering team" against each candidate's content and intent.
 
-That is the gap **reranking** fills. After hybrid search produces a candidate list, you hand the candidates and the question to CLD and ask it to order them by genuine relevance. The indexes are good at recall — getting the right chunks into the candidate set cheaply. The model is good at judgment — deciding which of those candidates best answers this question. Reranking assigns each job to the component that is good at it.
+Re-ranking is the post-processing step that fixes this, and it can lift your retrieval accuracy considerably.
 
-## The reranking prompt
+## How Re-ranking Works
 
-The prompt has three parts: the question, the candidate documents each tagged with an ID, and an instruction to return the `k` most relevant IDs in decreasing order, as JSON:
+You add one extra step after your hybrid search. Rather than returning the merged vector and BM25 results as they stand, you pass them through an LLM and let it reorder them intelligently.
+
+The flow is straightforward:
+
+- Run your existing hybrid search (vector + BM25)
+- Merge the results as before
+- Send the merged results to CLD with a re-ranking prompt
+- Get back a reordered list of the most relevant documents
+
+Your indexes handle recall — getting right chunks into the candidate set cheaply. CLD handles judgment — which candidate best answers this question.
+
+## The Re-ranking Prompt
+
+The prompt structure is simple but effective. You give CLD the user's question and all the candidate documents, then ask for the most relevant ones in decreasing order of relevance:
 
 ```text
-Here is a user's question:
-<question>{query}</question>
+You will receive a set of documents, each labeled with an id.
 
-Below are candidate documents, each with an id:
-<documents>{joined_docs}</documents>
+Pick the {k} documents that best help answer the user's question.
 
-Choose the {k} documents most relevant to answering the question.
-Reply with JSON only: {"document_ids": ["id1", "id2", ...]}
-listed from most to least relevant.
+The user's question is:
+<question>
+{query_text}
+</question>
+
+The documents you can choose from are:
+<documents>
+{joined_docs}
+</documents>
+
+Reply with JSON in this shape:
+{"document_ids": ["id1", "id2", ...]}
+List {k} ids, ordered from most to least relevant.
 ```
 
-Each candidate is rendered with its ID and content in tagged blocks, so the model can reference documents unambiguously:
+Question, ID-tagged candidates, and a JSON-only reply make the result trivial to parse; structured output can enforce the shape.
+
+## Efficiency Considerations
+
+Ask for IDs, not full text: copying chunks you already have wastes time and invites truncation and silent edits. Assign each chunk a unique ID at indexing — short random strings like `ab84`, or sequential numbers (descriptive IDs can leak ordering hints) — and have CLD return just those IDs in order.
+
+IDs are exact and checkable: map them back to stored chunks, dropping duplicates and unknowns. The model selects; your code retrieves.
+
+## Implementation
+
+Your re-ranker is a function of `(docs, query_text, k)` that returns the documents in their new order. It runs automatically once your initial hybrid search completes:
 
 ```python
-def render_candidates(docs):
-    blocks = []
-    for doc in docs:
-        blocks.append(
-            "<document>\n"
-            f"<document_id>{doc['id']}</document_id>\n"
-            f"<document_content>{doc['content']}</document_content>\n"
-            "</document>"
-        )
-    return "\n".join(blocks)
-```
+def reranker_fn(docs, query_text, k):
+    joined_docs = "\n".join(
+        "<document>\n"
+        f"<document_id>{doc['id']}</document_id>\n"
+        f"<document_content>{doc['content']}</document_content>\n"
+        "</document>"
+        for doc in docs
+    )
 
-## Why IDs, not text
+    # Build the prompt from the question and the joined documents
+    prompt = build_rerank_prompt(joined_docs, query_text, k)
 
-Asking CLD to return the winning chunks' full text would waste time and tokens making it copy material you already have — and copying invites truncation and silent edits. IDs are short, exact, and checkable: you map each returned ID back to your stored chunk, and you can validate the response (every ID must be one you sent; duplicates and unknowns get dropped). This pattern — model selects, code retrieves — recurs throughout applied LLM work. It also makes the output trivially parseable, especially combined with a JSON-only instruction or structured output.
-
-Give chunks stable, unique IDs at indexing time. Short random strings work; sequential numbers work too, though descriptive IDs can leak ordering hints. Whatever you choose, the ID is an internal handle, not something the user sees.
-
-## Wiring it into the retriever
-
-The reranker is a function of `(docs, query_text, k)` returning reordered docs, passed into the Retriever as an optional stage:
-
-```python
-def rerank(docs, query_text, k):
-    prompt = build_rerank_prompt(docs, query_text, k)
+    # Send it to CLD, asking for a JSON reply
     reply = chat([{"role": "user", "content": prompt}])
-    chosen_ids = parse_document_ids(reply)          # validate against docs
+
+    # Parse, validate, and map the IDs back to documents
+    chosen_ids = parse_document_ids(reply)
     by_id = {doc["id"]: doc for doc in docs}
     ordered = [by_id[i] for i in chosen_ids if i in by_id]
-    # fall back to fused order for anything the model omitted
-    ordered += [d for d in docs if d not in ordered]
-    return ordered[:k]
 
-retriever = Retriever(vector_index, bm25_index, reranker_fn=rerank)
+    # Fall back to the fused order for anything CLD omitted
+    ordered += [doc for doc in docs if doc not in ordered]
+    return ordered[:k]
 ```
 
-Two robustness points in that sketch are worth keeping in real code. First, never trust the returned IDs blindly — filter to IDs you actually sent. Second, decide the fallback: if parsing fails or the model returns too few IDs, serving the fused ranking is far better than serving nothing. Reranking is an enhancement stage; its failure should degrade quality gracefully, not break retrieval.
+Then you plug it into your retriever by passing the function as a parameter:
 
-Candidate count is the main tuning knob. Reranking 10–20 candidates gives the model real choice; reranking 100 makes the prompt huge and the judgment noisier. Fetch generously from the indexes, fuse, then rerank a shortlist.
+```python
+retriever = Retriever(bm25_index, vector_index, reranker_fn=reranker_fn)
+```
 
-## Results and trade-offs
+Never trust returned IDs blindly, and decide your fallback: if parsing fails or too few IDs come back, serve the fused ranking. Re-ranking should degrade gracefully, not break retrieval.
 
-On the engineering-team question, reranking promotes the software-engineering section to first place, ahead of cybersecurity — the model recognized whose involvement the question asks about. That is a class of relevance judgment (intent, actor, aspect) that similarity scores structurally cannot make.
+Candidate count is your tuning knob: 10–20 gives real choice; 100 makes the prompt huge and judgment noisier. Fetch generously, fuse, re-rank a shortlist.
 
-The costs are equally concrete:
+## Results
 
-- **Latency:** an extra model call sits between search and answer.
-- **Money:** every query now pays for a reranking prompt containing all candidate chunks.
-- **A new failure surface:** malformed output, omitted IDs, or a model that reorders capriciously — mitigated by validation and fallback, as above.
+Run the engineering-team query again and the improvement is clear. The Software Engineering section now comes first, ahead of Cybersecurity, because CLD picked up that you were asking specifically about the engineering team's involvement in the incident.
 
-Whether that trade is worth it depends on the application. For high-stakes retrieval — support answers, legal or medical grounding, anything where the wrong top chunk produces a wrong answer — it usually is. For casual search over forgiving content, fused ranking alone may be plenty. Measure with your evaluation set rather than deciding by vibes: reranking should visibly move answer quality, not just feel smarter.
+Intent, actor, and aspect are judgments similarity scores structurally cannot make.
 
-Note also that dedicated reranker models exist as an alternative to prompting a general model; the architecture — retrieve broadly, rerank a shortlist — stays the same either way.
+## Trade-offs
+
+Re-ranking is not free, and you should weigh what it costs you:
+
+- **Increased latency** — you now wait on an additional LLM call between search and answer
+- **Improved accuracy** — CLD understands context and intent better than similarity scores alone
+- **Cost considerations** — every search now pays for a prompt containing all your candidate chunks
+
+You also add a failure surface — malformed output, omitted IDs, capricious reordering — which your validation and fallback keep small.
+
+Where precise retrieval is critical (support answers, legal or medical grounding), the gain usually justifies the cost; for casual search, fused ranking may be plenty. Measure with your evaluation set. Dedicated reranker models are an alternative to prompting a general model; the architecture stays the same.
 
 ## Key takeaways
 

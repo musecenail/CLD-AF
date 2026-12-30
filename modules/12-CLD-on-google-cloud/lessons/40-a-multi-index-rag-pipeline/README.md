@@ -13,50 +13,58 @@ By the end of this lesson you should be able to:
 - Compute Reciprocal Rank Fusion scores by hand and in code.
 - Describe how the design extends to additional indexes.
 
-## One interface, several indexes
+Once semantic search and lexical search both work on their own, your next step is to combine them into one pipeline. That hybrid setup leans on the strengths of each method, so your results hold up across more kinds of questions.
 
-You now have two search engines over the same chunks: a vector index that searches by embedding and a BM25 index that searches by text. Hybrid search means querying both for every question and presenting one ranked list. The clean way to organize that is a **Retriever** class that owns the indexes and hides them from the rest of the application:
+## Creating a Unified Interface
+
+Look at the two indexes you already have. The vector index and the BM25 index expose nearly the same API: each has an `add_document()` method for adding a text chunk and a `search()` method that returns chunks with scores.
+
+That consistency lets you wrap both in a single `Retriever` class. The Retriever coordinates everything: it forwards your question to each index, collects the two result lists, and merges them into one ranked list.
 
 - `add_document(document)` forwards the document to every index, so the corpus can never drift out of sync between them.
 - `search(query, k)` asks each index for candidates, merges the lists, and returns the top `k`.
 
-The rest of your code — prompt assembly, the CLD call, evaluation — talks only to the Retriever. That boundary is what makes the architecture extensible: a third index (say, one specialized for titles, or for a particular document type) joins by implementing the same two methods, and no caller changes.
+Prompt assembly, the CLD call, and evaluation talk only to the Retriever. If your vector index wants an embedding while BM25 wants text, the Retriever absorbs that: embed once for the vector side, pass text to the lexical side.
 
-One asymmetry needs absorbing inside the wrapper: the vector index wants an embedding, the BM25 index wants the query string. The Retriever accepts text, embeds it once for the vector side, and passes text to the lexical side. Callers should never know.
+## Reciprocal Rank Fusion
 
-## The merging problem
+Merging is the interesting problem: cosine-based scores and BM25 weights live on unrelated scales. Adding or averaging them lets the larger scale dominate; rescaling is fragile because it depends on each query's score distribution.
 
-Each index returns a ranked list with scores, but the scores live on unrelated scales — cosine distances near 0.7 on one side, BM25 weights of arbitrary magnitude on the other. Adding or averaging them would let whichever scale is numerically larger dominate, for no principled reason. Normalizing scores into a common range is possible but fragile: it depends on the score distribution of each query.
+Instead, you use **Reciprocal Rank Fusion (RRF)**, which ignores raw scores and merges on rank position — something both methods produce on equal footing.
 
-**Reciprocal Rank Fusion (RRF)** sidesteps scores entirely and merges on *rank position*, which both methods produce on equal footing. For each document, sum over every list it appears in:
+Work through an example. Say vector search returns sections 2, 7, and 6 in that order, while BM25 returns 6, 2, and 7. First, lay out each chunk's rank from both methods:
+
+- Section 2: rank 1 from vector, rank 2 from BM25
+- Section 7: rank 2 from vector, rank 3 from BM25
+- Section 6: rank 3 from vector, rank 1 from BM25
+
+Then you apply the RRF formula to get a combined score for each chunk:
 
 ```text
 RRF_score(d) = Σ  1 / (k + rank(d))
 ```
 
-where `rank(d)` is the document's 1-based position in that list and `k` is a smoothing constant, conventionally 60. Documents absent from a list simply get no contribution from it.
+Here `rank(d)` is the document's 1-based position in a given list, summed over every list it appears in, and `k` is a smoothing constant. The conventional value is 60, but use `k = 1` here so the arithmetic stays visible. A document missing from a list simply gets no contribution from that list.
 
-## Worked example
+For the example:
 
-Suppose vector search ranks sections **[2, 7, 6]** and BM25 ranks **[6, 2, 7]**. Using a small `k = 1` so the arithmetic is visible:
+- Section 2: 1/(1+1) + 1/(1+2) = **0.833**
+- Section 7: 1/(1+2) + 1/(1+3) = **0.583**
+- Section 6: 1/(1+3) + 1/(1+1) = **0.750**
 
-| Section | Vector rank | BM25 rank | RRF score |
-|---------|-------------|-----------|-----------|
-| 2 | 1 | 2 | 1/2 + 1/3 = **0.833** |
-| 6 | 3 | 1 | 1/4 + 1/2 = **0.750** |
-| 7 | 2 | 3 | 1/3 + 1/4 = **0.583** |
+Final ranking: 2, 6, 7. Section 2 did well in both searches, 6 topped one but trailed in the other, and 7 was middling everywhere — RRF rewards consensus over being first once and absent elsewhere.
 
-Final order: **2, 6, 7**. Read the result intuitively: section 2 was near the top of both lists, so it wins; section 6 topped one list but trailed in the other; section 7 was middling everywhere. RRF rewards *consensus* — being decent everywhere beats being first once and absent elsewhere, which is usually the behavior you want from hybrid retrieval.
+`k` controls how sharply top ranks are rewarded: at 60, ranks 1 and 2 barely differ (1/61 vs 1/62), so appearing in many lists matters most; small `k` lets first place dominate. Sixty is a sane default, not a law.
 
-The constant `k` controls how sharply top ranks are rewarded. With `k = 60`, the difference between rank 1 and rank 2 is tiny (1/61 vs 1/62), so fusion mostly counts *how many lists* a document appears in and roughly where. With small `k`, first place dominates. Sixty is the literature's default and a sane starting point; treat it as a tunable, not a law.
+Fetch more candidates than you need — 10–20 per index for a 5-chunk prompt — since a document ranked 8th by both can deserve a final top-5 slot.
 
-A practical detail: ask each index for more candidates than you ultimately need — if the prompt takes 5 chunks, fetch perhaps 10–20 per index before fusing — because a document ranked 8th by both methods can deserve a final top-5 slot that a fetch of exactly 5 would never reveal.
+## Implementation
 
-## Implementation sketch
+The Retriever itself is straightforward:
 
 ```python
 class Retriever:
-    def __init__(self, *indexes, embed_fn):
+    def __init__(self, *indexes, embed_fn=None):
         if not indexes:
             raise ValueError("Retriever needs at least one index")
         self._indexes = list(indexes)
@@ -67,14 +75,21 @@ class Retriever:
             index.add_document(document)
 
     def search(self, query_text, k=5, k_rrf=60, candidates=20):
-        query_vector = self._embed(query_text)[0]
+        if not isinstance(query_text, str):
+            raise TypeError("query_text must be a string")
+        if k <= 0 or k_rrf < 0:
+            raise ValueError("k must be positive and k_rrf non-negative")
+
+        # Get results from all indexes
         ranked_lists = []
         for index in self._indexes:
-            if isinstance(index, VectorIndex):
+            if isinstance(index, VectorIndex) and self._embed is not None:
+                query_vector = self._embed(query_text)[0]
                 ranked_lists.append(index.search(query_vector, candidates))
             else:
                 ranked_lists.append(index.search(query_text, candidates))
 
+        # Apply reciprocal rank fusion
         scores, docs = {}, {}
         for results in ranked_lists:
             for rank, (doc, _score) in enumerate(results, start=1):
@@ -86,11 +101,30 @@ class Retriever:
         return [(docs[key], scores[key]) for key in best]
 ```
 
-Documents need a stable identity (`doc["id"]`) so the same chunk returned by both indexes is recognized as one document accumulating two contributions, not two documents. Assign IDs at chunking time and carry them through every index. Validate inputs at the boundary — empty index list, non-string query, non-positive `k` — because retrieval bugs otherwise surface as silently empty prompts.
+The merge logic accumulates each document's RRF score across lists and returns the top `k`. Documents need a stable `doc["id"]`, assigned at chunking time, so the same chunk from both indexes collects two contributions instead of counting twice. Validate at the boundary (empty indexes, non-string query, non-positive `k`, negative `k_rrf`) — retrieval bugs otherwise surface as silently empty prompts.
 
-## Does it actually help?
+## Testing the Hybrid Approach
 
-On the running example — asking what happened with incident `INC-2023-Q4-011` — vector search alone surfaced the cybersecurity section and an irrelevant financial-analysis section. The hybrid retriever returns cybersecurity first, software engineering second (the other section actually discussing the incident), and legal developments third. The lexical side rescued the exact-identifier match; the semantic side kept topically relevant context in the list; fusion ordered them sensibly. That is the hybrid value proposition in one query.
+Try the query that motivated all of this: "What happened with INC-2023-Q4-011?" Vector search alone surfaced the cybersecurity section alongside an irrelevant financial-analysis section.
+
+With the hybrid retriever, your results come back in a far more sensible order:
+
+1. Section 10: Cybersecurity Analysis — the actual incident report
+2. Section 2: Software Engineering — the other section discussing the incident
+3. Section 5: Legal Developments — less central, but still related
+
+Lexical search rescued the identifier match, semantic search kept relevant context, and fusion ordered them sensibly.
+
+## Benefits of the Hybrid Architecture
+
+This design pays off in a few ways:
+
+- **Modular design** — each index is implemented independently behind the same API
+- **Easy extensibility** — a new search method joins by implementing `search()` and `add_document()`
+- **Better accuracy** — semantic understanding and exact keyword matching cover each other's blind spots
+- **Flexible fusion** — RRF works no matter how many indexes you combine
+
+Add a third index later — for named entities, a document type, or titles — and the Retriever folds it in with no change to fusion or callers. You get retrieval far more robust than either method alone.
 
 ## Key takeaways
 

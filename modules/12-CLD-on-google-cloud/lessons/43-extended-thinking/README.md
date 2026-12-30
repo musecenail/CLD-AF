@@ -13,62 +13,83 @@ By the end of this lesson you should be able to:
 - Configure a thinking budget and size `max_tokens` correctly.
 - Handle thinking signatures and redacted thinking blocks safely.
 
-## Reasoning before answering
+Extended thinking is CLD's advanced reasoning feature. Turn it on, and CLD gets time to work through a complex problem before it generates its response — exploring approaches, checking intermediate steps, catching its own errors. That reasoning comes back visible, so you can examine how CLD approached your query.
 
-Extended thinking gives CLD a dedicated phase to work through a problem before producing its reply — exploring approaches, checking intermediate steps, catching its own errors — and exposes that reasoning to you as part of the response. On hard, multi-step tasks (complex code, tangled analysis, problems with many constraints) the accuracy gain can be substantial.
+On hard, multi-step tasks the accuracy gain can be substantial, but you pay for every thinking token and wait longer for the reply. Treat it as a dial, not a default: buy accuracy only where accuracy is your bottleneck.
 
-It is not free. Thinking tokens are billed like output tokens, and the reasoning phase adds latency before the answer begins. So the feature is a dial, not a default: you are buying accuracy with money and time, and the purchase only makes sense where accuracy is actually the bottleneck.
+## When to Use Extended Thinking
 
-## Decide with evaluations, not enthusiasm
+Let your prompt evaluations drive this decision. Here is the sequence to follow:
 
-The disciplined sequence:
+- Write and test your prompt without extended thinking first
+- Run evaluations to measure accuracy — you built that machinery earlier in this module
+- Optimize the prompt: clarity, examples, structure
+- If accuracy still falls short after that prompt work, then consider enabling extended thinking
 
-1. Write the prompt and test it **without** thinking.
-2. Measure accuracy on an evaluation set — you built this machinery earlier in the module.
-3. Optimize the prompt first: clarity, examples, structure. Prompt fixes are free at inference time; thinking is not.
-4. If accuracy still falls short after prompt work, enable thinking and re-measure. Keep it only if the gain justifies the cost and latency for that task.
+Prompt fixes are free at inference time; thinking is not. This ordering stops you paying reasoning prices for a vague prompt. Enable, re-measure, and keep it only if the gain justifies cost and latency.
 
-This ordering prevents the common failure of paying reasoning prices to compensate for a vague prompt. It also gives you a number to defend the decision with.
+## How Extended Thinking Changes Responses
 
-## How the response shape changes
+Without extended thinking, the flow is the one you already know. You send a user message with a text block, and you get an assistant message with a text block back — say you asked for a short guide on recursion, and the reply simply begins.
 
-Without thinking, an assistant message contains a text block. With thinking enabled, it contains two blocks in order:
+With extended thinking enabled, the structure of that reply changes. Your assistant message now contains two distinct blocks, in order:
 
-- a **`thinking` block** with the reasoning text, and
-- a **`text` block** with the final answer.
+- A `thinking` block holding CLD's reasoning process
+- A `text` block holding the final response
 
-Code that assumed `response.content[0]` is the answer breaks; extract text by block type, as you learned to do with tool-use blocks. Decide deliberately what your application does with the thinking text — show it, log it for debugging, or discard it from the UI — rather than letting it leak into user-facing output by accident.
+Code that assumed `response.content[0]` is the answer will break. Extract your text by block type instead, the way you learned to do with tool-use blocks.
 
-## Signatures: thinking you must not edit
+Decide deliberately what your application does with the thinking text — show it, log it for debugging, or keep it out of the interface. Do not let it leak into user-facing output by accident.
 
-Each thinking block carries a cryptographic **signature**. Its purpose: when you send conversation history back in later turns, CLD verifies the thinking text is exactly what it produced. This matters because the model leans on its prior reasoning; silently altered reasoning could steer behavior in ways neither you nor the safety systems intended. Practical rules:
+## The Signature System
 
-- Pass thinking blocks back **verbatim**, signature included, when continuing a conversation.
-- Never trim, summarize, or "clean up" thinking text in stored history — validation will fail.
-- If you do not want to keep thinking in history, test that your use case still behaves; do not mutate blocks and hope.
+Each thinking block carries a cryptographic signature, and it serves an important security purpose: it proves the thinking text has not been modified when you include that message in later conversation turns.
 
-## Redacted thinking
+CLD leans on its prior reasoning, so tampering could steer it in unintended ways. Modify the text and signature validation fails.
 
-Occasionally the reasoning trips internal safety checks. In that case you receive a **`redacted_thinking` block** instead: the thinking is present but encrypted in a `data` field you cannot read. Your obligations are simple — treat it as opaque, keep it in history when continuing the conversation so CLD retains its context, and make sure your rendering and logging code does not crash on a block type it did not expect. Redaction is rare; unhandled-block crashes are forever. Build for the rare case once.
+That gives you a few practical rules:
 
-## Enabling it in code
+- Pass thinking blocks back verbatim, signature included, when you continue a conversation.
+- Never trim, summarize, or "clean up" thinking text in stored history.
+- If you would rather not keep thinking in history at all, test that your use case still behaves — do not mutate blocks and hope.
 
-Extend your chat helper with a switch and a budget:
+## Redacted Thinking
+
+Sometimes CLD's thinking trips internal safety systems. When that happens, you receive a `redacted_thinking` block in place of the raw thinking text.
+
+Its `data` field holds the thinking encrypted. Treat it as opaque, but include it in future turns so CLD keeps its context — and make rendering and logging tolerate the unexpected block type. Redaction is rare; unhandled-block crashes are forever.
+
+## Implementation
+
+To enable extended thinking, you extend your chat function with two new parameters:
 
 ```python
-def chat(messages, system=None, tools=None,
-         thinking=False, thinking_budget=2048, max_tokens=4096):
+def chat(
+    messages,
+    system=None,
+    temperature=1.0,
+    stop_sequences=None,
+    tools=None,
+    tool_choice=None,
+    thinking=False,
+    thinking_budget=1024,
+    max_tokens=4096,
+):
     params = {
         "model": MODEL_ID,
         "max_tokens": max_tokens,
         "messages": messages,
+        "temperature": temperature,
     }
     if system:
         params["system"] = system
+    if stop_sequences:
+        params["stop_sequences"] = stop_sequences
     if tools:
         params["tools"] = tools
+    if tool_choice:
+        params["tool_choice"] = tool_choice
     if thinking:
-        # max_tokens must cover thinking PLUS the answer
         params["max_tokens"] = thinking_budget + 3000
         params["thinking"] = {
             "type": "enabled",
@@ -77,28 +98,33 @@ def chat(messages, system=None, tools=None,
     return client.messages.create(**params)
 ```
 
-The arithmetic is the trap: `budget_tokens` is the ceiling on reasoning, and `max_tokens` caps thinking *plus* visible answer combined. The budget has a minimum of 1024 tokens, and `max_tokens` must exceed the budget — a budget of 1024 with `max_tokens` of 1024 leaves zero room to answer and is rejected. In practice, give the answer generous headroom beyond the budget (the sketch adds 3000) so a long reasoning phase cannot starve the reply.
+The thinking budget is the maximum number of tokens CLD may spend reasoning, and the minimum allowed value is 1024.
 
-Budget size is itself a tuning knob: larger budgets allow deeper reasoning on the hardest problems and cost more when used. Start modest, evaluate, and raise only where the data says reasoning depth is the constraint.
+Watch the arithmetic, because it is the trap in this feature. Your `max_tokens` must exceed your thinking budget: with a budget of 1024, `max_tokens` has to be at least 1025. A budget equal to `max_tokens` leaves zero room to answer and is rejected, since `max_tokens` caps thinking plus the visible answer combined.
 
-## Testing your handling of redacted blocks
+In practice, you want a much larger buffer than one token. With a budget of 1024 and `max_tokens` of 4000, CLD can use up to 1024 tokens thinking and up to 2976 tokens on the response itself. The sketch above builds that headroom in by adding 3000 to the budget, so a long reasoning phase cannot starve the reply.
 
-You cannot easily force a genuine redaction, but you can verify your code tolerates the block type by inserting a synthetic one into a real response and running your text-extraction path:
+Larger budgets allow deeper reasoning and cost more when used. Start modest and raise only where data says depth is the constraint.
+
+## Testing Redacted Responses
+
+During development, you will want to check how your application handles redacted thinking blocks — but you cannot easily force a genuine redaction. Instead, you add a sample redacted block to a real response and confirm your code still runs:
 
 ```python
 from anthropic.types import RedactedThinkingBlock
 
-response = chat(
-    [{"role": "user", "content": "Write a one-paragraph guide to recursion."}],
-    thinking=True,
-)
+messages = []
+add_user_message(messages, "Write a one paragraph guide to recursion")
+
+response = chat(messages, thinking=True)
 response.content.insert(
     0, RedactedThinkingBlock(type="redacted_thinking", data="test")
 )
-print(extract_text(response))  # should print the answer, not crash
+
+print(text_from_message(response))  # should print the answer, not crash
 ```
 
-The synthetic `data` is fabricated — use it only for local handling tests, never send it back to the API.
+One warning: that block's `data` is made up. Use it only for local handling tests, and never send the doctored response back to CLD.
 
 ## Key takeaways
 
