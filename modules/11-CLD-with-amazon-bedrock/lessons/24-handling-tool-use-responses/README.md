@@ -11,9 +11,11 @@
 - Extract `toolUseId`, `name`, and `input` from a tool request part.
 - Upgrade the message and chat helpers to carry multi-part content and tools.
 
-## Controlling whether CLD calls a tool
+When CLD decides to use a tool, it hands you back a response structure unlike the plain text replies you have handled so far. In this lesson you learn to read that structure and to manage the conversation around it, which is what makes tool-enabled applications robust.
 
-By default CLD decides for itself whether a tool is needed. Sometimes you want to override that judgment, and Bedrock's `toolChoice` setting gives you three modes:
+## Tool Choice Configuration
+
+Before you look at responses, decide how much control you want over whether CLD uses tools at all. Bedrock's `toolChoice` parameter gives you three options:
 
 | Mode | Behavior | Typical use |
 |------|----------|-------------|
@@ -21,20 +23,20 @@ By default CLD decides for itself whether a tool is needed. Sometimes you want t
 | `any` | CLD must call some tool, its choice which | Forcing action while keeping flexibility |
 | Named tool | CLD must call that specific tool | Testing, and structured extraction (Lesson 30) |
 
-Forcing a named tool is especially useful while developing: it removes "will CLD even call it?" from your debugging, so you can verify your handling code against a guaranteed tool request. In production, `auto` is the norm for chat, while forced modes belong to extraction pipelines where a tool call *is* the desired output.
+Forcing a named tool is especially useful while you develop: it removes "will CLD even call it?" from your debugging, so you can verify your handling code against a guaranteed tool request. In production, `auto` is the norm for chat, while the forced modes belong to extraction pipelines where a tool call *is* the output you want.
 
-## Assistant messages become multi-part
+## Multi-Part Message Structure
 
-Until now, assistant replies were a single text part. A tool-using reply is a list of content parts, typically:
+Until now, assistant replies were a single text part. When CLD wants to use a tool, expect a list of content parts instead, typically:
 
-- a **text part** (optional) — a human-readable preamble like "Let me check the current time for you," and
+- a **text part** (not always present) — a human-readable preamble like "Let me check the current time for you," and
 - one or more **toolUse parts** — structured requests your server must execute.
 
-Code that assumes `content[0]["text"]` breaks here, in two ways: the first part might be a tool request with no text, and text might be split across parts. The robust habit, used throughout this section, is to treat content as a list and filter by part type: collect all `text` parts for display, collect all `toolUse` parts for execution, ignore nothing silently.
+Code that assumes `content[0]["text"]` breaks here, in two ways: the first part might be a tool request with no text, and text might be split across parts. Build the robust habit now and use it throughout this section: treat content as a list and filter by part type. Collect all `text` parts for display, collect all `toolUse` parts for execution, and ignore nothing silently.
 
-## Anatomy of a toolUse part
+## Understanding the ToolUse Part
 
-Each tool request part carries three fields:
+Each tool request part carries three key pieces of information:
 
 ```json
 {
@@ -50,15 +52,22 @@ Each tool request part carries three fields:
 - **`name`** — the tool name exactly as declared in your schema. This is your routing key.
 - **`input`** — a dictionary of arguments CLD chose, shaped by your input schema. It maps directly onto your function's parameters.
 
-Notice what CLD did with the datetime tool: asked "What time is it?", it requested a time-only format. That is the schema description and parameter working as intended — CLD tailored the argument to the question.
+Notice what CLD did with the datetime tool: asked "What time is it?", it requested a time-only format. That is your schema description and parameter working as intended — CLD tailored the argument to the question.
 
-## The conversation must stay complete
+## Conversation Flow with Tools
 
-Tool use is a conversation, and Bedrock is stateless, so your message history has to contain the whole exchange: the original user message, the assistant message with its tool request parts, then a user message carrying the tool results, and so on. Dropping the assistant's tool request from history — a tempting shortcut if you only saved the text — leaves CLD looking at a tool result answering a request it cannot see. Preserve parts exactly as received; do not reconstruct or summarize them.
+Tool use is a conversation, and Bedrock is stateless, so your message history has to contain the whole exchange. When you receive a tool use request, you need to:
 
-## Upgrading the helpers
+1. Extract the tool information from the toolUse part.
+2. Run your actual tool function.
+3. Send back a tool result message along with the complete conversation history.
+4. Include the original user message and the assistant's tool use message in your next request.
 
-Two helper upgrades make this manageable. First, the message-appending functions accept either a plain string (wrapped into a text part) or a ready-made parts list (stored as-is):
+Do not drop the assistant's tool request from history — a tempting shortcut if you only saved the text. That leaves CLD looking at a tool result answering a request it cannot see. Preserve parts exactly as you received them; do not reconstruct or summarize them.
+
+## Updating Helper Functions
+
+Two helper upgrades make this manageable. First, make your message-appending functions flexible enough to accept either a plain string, which you wrap into a text part, or a ready-made parts list, which you store as-is:
 
 ```python
 def add_user_message(messages, content):
@@ -72,12 +81,12 @@ def add_assistant_message(messages, content):
     messages.append({"role": "assistant", "content": content})
 ```
 
-Second, `chat` learns to send tools and to return the full parts list alongside the joined text:
+Second, teach your `chat` function to send tools to CLD, and have it return both the text and the full parts list:
 
 ```python
 import boto3
 
-client = boto3.client("bedrock-runtime", region_name="us-east-1")
+bedrock = boto3.client("bedrock-runtime", region_name="us-east-1")
 MODEL_ID = "anthropic.CLD-sonnet-4-5-20250929-v1:0"  # pin your version
 
 def chat(messages, system=None, temperature=1.0, stop_sequences=None, tools=None):
@@ -93,17 +102,15 @@ def chat(messages, system=None, temperature=1.0, stop_sequences=None, tools=None
     if tools:
         params["toolConfig"] = {"tools": tools}
 
-    response = client.converse(**params)
-    parts = response["output"]["message"]["content"]
+    reply = bedrock.converse(**params)
+    parts = reply["output"]["message"]["content"]
     text = "\n".join(p["text"] for p in parts if "text" in p)
     return text, parts
 ```
 
-Returning both is deliberate. The text is for humans and logs; the parts are the machine-readable truth your tool machinery consumes and your history must store. Collapsing the response to text alone throws away the tool requests.
+Returning both is deliberate. The text is for humans and logs; the parts are the machine-readable truth your tool machinery consumes and your history must store. Collapse the response to text alone and you throw away the tool requests.
 
-## Making the first tool-enabled call
-
-With helpers upgraded, asking a question that needs the tool is short:
+Now ask a question that needs your tool:
 
 ```python
 messages = []
@@ -113,11 +120,13 @@ print(text)   # preamble, if CLD sent one
 print(parts)  # includes the toolUse part to execute
 ```
 
-## Detecting tool use: stopReason
+## Checking the Stop Reason
 
-The response envelope also carries a top-level `stopReason`. When it equals `"tool_use"`, CLD stopped because it wants a tool executed — your signal to extract and run the requests. Other values (`end_turn`, `max_tokens`, `stop_sequence`) mean different handling, detailed in Lesson 27.
+CLD's response envelope also carries a top-level `stopReason` field. When it equals `"tool_use"`, CLD stopped because it wants a tool executed rather than providing a text response — that is your signal to extract the tool information and run the requested function. Other values (`end_turn`, `max_tokens`, `stop_sequence`) call for different handling, which you will meet in Lesson 27.
 
-The `chat` helper above does not surface `stopReason` yet, so for now detection means scanning the parts list for a `toolUse` key. That works, but it conflates "CLD requested a tool" with "a tool part exists," and it discards information the API already computed. A later lesson refactors `chat` to return the stop reason directly; when you write your own version, return it from the start.
+Your `chat` helper does not surface this field yet, so for now you detect tool use by scanning the returned parts list for an entry with a `toolUse` key. That works, but it conflates "CLD requested a tool" with "a tool part exists," and it discards information the API already computed. You will extend `chat` to return `stopReason` directly in a later lesson; when you write your own version, return it from the start.
+
+With these patterns in place, you are ready to handle CLD's tool use requests and maintain proper conversation flow through multi-turn tool interactions.
 
 ## Key takeaways
 

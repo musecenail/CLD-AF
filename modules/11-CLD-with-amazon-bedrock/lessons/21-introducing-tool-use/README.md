@@ -11,69 +11,48 @@
 - Explain why the implementation order differs from the logical flow.
 - Name the code components you will build over the next several lessons.
 
-## The knowledge boundary
+You are about to give CLD a way to reach beyond what it learned during training. On its own, CLD only knows material from that training, fixed at a cutoff. Ask for today's weather in San Francisco and you should expect a refusal — correctly, because current conditions are not in the model. You hit the same wall with live inventory, your database, the present time, recent news, and anything that changes after training or sits inside your systems. No clever prompt fixes that; the facts simply are not there.
 
-CLD's knowledge comes from its training data, frozen at a cutoff. Ask it for today's weather in San Francisco and it will — correctly — decline: it has no access to current conditions. The same boundary blocks live inventory, your database, the current time, recent news, and anything else that changes after training or lives in your systems. No prompt engineering technique fixes this, because the information simply is not in the model.
+Tools are how you bridge the gap. You tell CLD about capabilities your server offers — checking weather, querying a database, setting a reminder, running a calculation — and CLD can ask your server to run one in the middle of a conversation, then answer using what comes back. You supply the access and the execution. CLD supplies the judgment: whether a tool is needed, and with what arguments. Hold onto that split, because it underlies every agentic system you meet later in this course.
 
-Tool use is the bridge across that boundary. You describe capabilities your server offers — fetch weather, query a database, set a reminder, run a calculation — and CLD can request that your server execute them mid-conversation, then use the results to answer. The model supplies judgment about *when* a tool is needed and *what* arguments to pass; your code supplies the actual access and execution. That division of labor is the whole idea, and it is why tools are the foundation of every agentic system later in the course.
+## How Tool Use Works
 
-## The four-step exchange
+Think of a tool call as a short, structured exchange between your server and CLD:
 
-Conceptually, a tool call is a short conversation between your server and CLD:
+1. **Initial request.** You send the user's question together with descriptions of your tools: what each one does and what inputs it takes.
+2. **Tool request.** CLD reads the question, sees it needs outside data, and replies with a structured request — run this tool, with these arguments — instead of a final answer.
+3. **Data retrieval.** Your server runs the tool, calling the weather service or querying the database, and sends the result back as part of the conversation.
+4. **Final response.** CLD combines the original question with the retrieved data and writes the informed answer your user sees.
 
-1. **Initial request.** Your server sends the user's question *plus* descriptions of the available tools: what each does and what inputs it takes.
-2. **Tool request.** CLD reads the question, decides it needs external data, and responds not with a final answer but with a structured request: run this tool with these arguments.
-3. **Data retrieval.** Your server executes the tool — calls the weather API, queries the database — and sends the result back to CLD as part of the conversation.
-4. **Final response.** CLD combines the original question with the retrieved data and produces the informed answer the user sees.
+Notice what each side never does. CLD never touches the weather API, holds no credentials, and runs no code. Your server never decides whether weather data is needed. Each side does the part it can be trusted with, and your server stays the enforcement point for authentication, authorization, rate limits, and auditing, because every execution passes through your code.
 
-Walk the weather example through it. The user asks about San Francisco weather. Your request includes a weather tool description. CLD recognizes it cannot answer from training and requests the tool with the location filled in. Your server calls a real weather service and returns current conditions. CLD phrases the final answer using that fresh data. From the user's seat it looks like CLD "knew" the weather; architecturally, CLD knew how to ask.
-
-Notice who does what. CLD never touches the weather API, holds no credentials, and executes no code. Your server never decides whether weather data is needed. Each side does the part it is trustworthy at — and your server remains the enforcement point for authentication, authorization, rate limits, and auditing, because every tool execution passes through your code.
-
-## Why implementation feels scrambled
-
-Tool use has a reputation for being confusing to implement, and the confusion has a specific cause: **the order you write the code is not the order it executes.** The logical flow starts with the initial request, but you cannot send that request until you have already written:
-
-- the **tool function** itself — the Python code that does the work (Lesson 22);
-- a **JSON schema** describing the tool to CLD, so it knows the tool exists and how to call it (Lesson 23);
-- **response handling** that recognizes a tool request in CLD's reply (Lesson 24);
-- **execution and result formatting** that runs the function and packages the output (Lesson 25);
-- **result delivery** that sends everything back for the final answer (Lesson 26);
-- a **conversation loop** that repeats this until CLD is done (Lesson 27).
-
-So you build the pieces roughly back-to-front relative to the flow diagram, and only at the end does the whole cycle turn. Keeping the four-step diagram in mind while building is the antidote: for each piece of code, ask "which step of the exchange does this serve?" The schema serves step 1, the tool request parsing serves step 2, your function serves step 3, and the result message enables step 4.
-
-## What a tool actually is
-
-Strip away the ceremony and a tool is two artifacts that must agree with each other:
+Strip away the ceremony and a tool is two artifacts that must agree:
 
 | Artifact | Audience | Purpose |
 |----------|----------|---------|
 | Tool function | Your server | Executes the work; plain Python |
 | Tool schema | CLD | Describes name, purpose, and inputs |
 
-If the schema promises an argument the function does not accept, calls fail. If the function does something the schema does not describe, CLD will never ask for it correctly. Much of tool-use craftsmanship is keeping these two artifacts honest and in sync — clear names, accurate descriptions, validated inputs.
+Promise an argument in the schema that your function does not accept and calls fail. Do something in the function that the schema never mentions and CLD will not ask for it correctly. Much of the craft here is keeping those two artifacts honest and in sync — clear names, accurate descriptions, validated inputs.
 
-It also helps to see what tools are *not*. A tool is not a plugin CLD installs, not code CLD runs, and not a fine-tune. It is a request/response protocol layered on the same messages API you have used all course: assistant messages can contain tool requests, and user messages can contain tool results. Everything in this section is built from those two message shapes plus your own functions.
+It also helps you to see what a tool is not. It is not a plugin CLD installs, not code CLD runs, and not a fine-tune. It is a request/response protocol on the same messages API you have used all course: assistant messages can carry tool requests, and user messages can carry tool results. Everything in this section is built from those two message shapes plus your own functions.
 
-## The running project
+## Weather Example in Practice
 
-The section builds a reminder assistant. A user says something like "set a reminder for my doctor's appointment a week from Thursday," and the system must figure out today's date and time, compute the target date, and record the reminder. That requires three tools — current datetime, date arithmetic, and reminder creation — which makes it a compact but complete example: multiple tools, chained calls where later arguments depend on earlier results, and a final confirmation. You will build it one tool at a time, then generalize to multiple tools, parallel batching, structured extraction, and finally CLD's built-in text editor tool.
+Walk the weather question through the four steps. Your user asks about San Francisco. Your request includes a weather tool description alongside the question. CLD recognizes it cannot answer from training and requests the tool, with the location filled in. Your server calls a real weather service and returns current conditions. CLD then phrases the final answer using that fresh data. From your user's seat, it looks as though CLD knew the weather. Architecturally, CLD knew how to ask.
 
-## A minimal preview
-
-Here is the shape of the initial request on Bedrock, using the Converse API. The full mechanics come in later lessons; for now, notice that tools travel with the request as a `toolConfig`:
+Here is the shape of that first request on Bedrock, using the Converse API. You will build the full mechanics over the next lessons; for now, notice that tools travel with the request as a `toolConfig`:
 
 ```python
 import boto3
 
-client = boto3.client("bedrock-runtime", region_name="us-east-1")
+bedrock = boto3.client("bedrock-runtime", region_name="us-east-1")
 MODEL_ID = "anthropic.CLD-sonnet-4-5-20250929-v1:0"  # pin your version
 
 weather_tool = {
     "toolSpec": {
         "name": "get_weather",
-        "description": "Get current weather conditions for a city. "
+        "description": "Report current conditions for a city. "
                        "Use whenever the user asks about present weather. "
                        "Returns temperature, conditions, and humidity.",
         "inputSchema": {
@@ -91,17 +70,32 @@ weather_tool = {
     }
 }
 
-response = client.converse(
+reply = bedrock.converse(
     modelId=MODEL_ID,
     messages=[{"role": "user", "content": [{"text": "What's the weather in San Francisco?"}]}],
     toolConfig={"tools": [weather_tool]},
 )
 
-print(response["stopReason"])  # "tool_use" when CLD wants the tool
-print(response["output"]["message"]["content"])
+print(reply["stopReason"])  # "tool_use" when CLD wants the tool
+print(reply["output"]["message"]["content"])
 ```
 
-CLD's reply will contain a structured tool request instead of a weather report. Handling that reply is Lesson 24; first, you need a function worth calling.
+Expect CLD's reply to hold a structured tool request rather than a weather report. You will handle that reply in Lesson 24; first, you need a function worth calling.
+
+The project you build across this section is a reminder assistant. Your user says something like "set a reminder for my doctor's appointment a week from Thursday," and your system must work out today's date and time, compute the target date, and record the reminder. That takes three tools — current datetime, date arithmetic, and reminder creation — which makes it a compact but complete example: multiple tools, chained calls where later arguments depend on earlier results, and a final confirmation. You will build it one tool at a time, then generalize to multiple tools, parallel batching, structured extraction, and finally CLD's built-in text editor tool.
+
+## Implementation Challenges
+
+Tool use has a reputation for feeling confusing, and you can pinpoint why: **the order you write the code is not the order it executes.** The logical flow starts with the initial request, but you cannot send that request until you have already written:
+
+- the **tool function** itself — the Python code that does the work (Lesson 22);
+- a **JSON schema** describing the tool to CLD, so it knows the tool exists and how to call it (Lesson 23);
+- **response handling** that recognizes a tool request in CLD's reply (Lesson 24);
+- **execution and result formatting** that runs the function and packages the output (Lesson 25);
+- **result delivery** that sends everything back for the final answer (Lesson 26);
+- a **conversation loop** that repeats this until CLD is done (Lesson 27).
+
+So you build the pieces roughly back-to-front relative to the flow diagram, and only at the end does the whole cycle turn. Keep the four-step diagram in front of you while you build. For each piece of code, ask yourself which step of the exchange it serves. The schema serves step 1, parsing the tool request serves step 2, your function serves step 3, and the result message enables step 4. In the lessons ahead, you will implement tool use step by step, checking back against that diagram so you always know which piece you are building.
 
 ## Key takeaways
 

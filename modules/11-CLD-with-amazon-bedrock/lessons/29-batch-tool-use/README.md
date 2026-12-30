@@ -11,17 +11,19 @@
 - Implement a `batch_tool` that invokes several tools from one request.
 - Route batch invocations through the existing dispatcher, with error isolation.
 
-## Parallelism CLD leaves on the table
+CLD can natively run several tools at the same time, but some versions do not take advantage of that as much as you might wish. By implementing a batch tool, you greatly increase the chances that CLD makes multiple tool calls in a single message.
 
-CLD can return several `toolUse` parts in a single message, and your executor already handles that. The catch: it does not always choose to. Ask "What is March 12th, 2025 + 50 days? Also, what is March 12th, 2025 + 100 days?" and the two calculations are completely independent — neither needs the other's result — so both could be requested at once. In practice, CLD frequently requests one, waits for the result, then requests the other. Each round trip costs latency and tokens, and with many independent calls the serialization adds up.
+When CLD sends tool-use parts back to you, one message can carry more than one request. Ask "What is March 12th, 2025 + 50 days? Also, what is March 12th, 2025 + 100 days?" and CLD could, in theory, return two `toolUse` parts — one per calculation. Those operations are completely parallelizable, because neither depends on the other, and your executor already handles several parts at once.
 
-The batch tool is a workaround that nudges CLD into parallelism: offer a single tool whose job is to invoke multiple other tools at once. Presented with that option, CLD tends to package independent calls into one batch request instead of dribbling them out sequentially. It is, frankly, a trick — but a principled one: you are changing the affordance so the efficient behavior becomes the easy behavior.
+In practice, CLD often does not parallelize as much as you would expect. Instead of making both calls simultaneously, it makes one, waits for your result, then makes the other. Each extra round trip costs you latency and tokens, and with many independent calls the serialization adds up.
 
-First, the judgment call: batching only helps **independent** calls. The reminder chain from the previous lesson — get today, add 100 days, set reminder — is inherently sequential because each step consumes the previous result. Batching dependent calls is not slower, it is wrong: the arguments for later calls do not exist yet. Reach for the batch tool when a request fans out into parallel lookups or computations: weather in five cities, prices for ten tickers, date math for several dates.
+Before you reach for a fix, make the judgment call: batching only helps **independent** calls. Your reminder chain — get today, add 100 days, set the reminder — is inherently sequential, because each step consumes the previous result. Batching dependent calls is not merely slower, it is wrong: the arguments for the later calls do not exist yet. Reach for the batch tool when a request fans out into parallel lookups or computations: weather in five cities, prices for ten tickers, date math for several dates.
 
-## The batch tool specification
+## How the Batch Tool Works
 
-The batch tool is an ordinary tool with an array-shaped input. Each invocation names a tool and carries its arguments encoded as a JSON string:
+You implement the batch tool just like any other tool: you write a tool specification, and you write a function to handle it when CLD calls it. The key idea is a tool whose job is to invoke multiple other tools simultaneously. Presented with that option, CLD tends to package independent calls into one batch request instead of dribbling them out one at a time. It is, frankly, a trick — but a principled one: you change the affordance so the efficient behavior becomes the easy behavior.
+
+Here is the structure of the specification. The tool takes a list of invocations, and each invocation names a tool and carries its arguments encoded as a JSON string:
 
 ```python
 batch_tool_schema = {
@@ -60,13 +62,15 @@ batch_tool_schema = {
 }
 ```
 
-Why are arguments a JSON *string* rather than a nested object? Because the batch tool must accept arguments for any tool, each with a different shape. A free-form object would work in some schema dialects, but encoding as a string is the portable trick: the outer schema stays simple and valid, and your code parses each string with `json.loads` at execution time. The cost is that argument shapes are no longer schema-validated for batched calls — your functions' own validation (Lesson 22) becomes the safety net, one more reason that validation is non-negotiable.
+Why do you encode the arguments as a JSON *string* rather than a nested object? Because your batch tool must accept arguments for any tool, and each tool has a different shape. A free-form object works in some schema dialects, but the string is the portable trick: your outer schema stays simple and valid, and you parse each string with `json.loads` when you execute it. The cost is that batched arguments are no longer schema-validated, so your functions' own validation becomes the safety net — one more reason that validation is non-negotiable.
 
-Note the description's steering: it tells CLD *when* to prefer batching. Without that sentence, CLD has a new tool it may never choose. With it, independent calls get packaged.
+Note, too, how the description steers CLD: it says *when* to prefer batching. Without that guidance, you have given CLD a new tool it may never choose. With it, independent calls get packaged.
 
-## The implementation
+## Implementation
 
-Execution is a loop over invocations, delegating each to the existing dispatcher:
+Your implementation has two main pieces.
+
+### The run_batch Function
 
 ```python
 import json
@@ -81,7 +85,11 @@ def run_batch(tool_input):
     return batch_output
 ```
 
-And one new branch in the dispatcher:
+You loop through the invocations, extract each tool name and its arguments, call the right tool through your existing `run_tool`, and collect every result into one list, which becomes the batch tool's result.
+
+### Adding to run_tool
+
+You also add a case to your main `run_tool` function:
 
 ```python
 def run_tool(tool_name, tool_input):
@@ -96,11 +104,11 @@ def run_tool(tool_name, tool_input):
     raise Exception(f"Unknown tool name: {tool_name}")
 ```
 
-The missing splat is the detail to notice. Other tools receive their arguments unpacked as keywords; the batch tool needs the raw input structure — the whole `invocations` list — so `tool_input` passes through as a single dictionary. Finally, add `batch_tool_schema` to the tools list in `run_conversation`, alongside the three reminder schemas. The loop itself is unchanged, as always.
+Notice the missing splat. Your other tools receive their arguments unpacked as keywords, but the batch tool needs the raw input structure — the whole `invocations` list — so you pass `tool_input` directly, as a single dictionary. Finally, add `batch_tool_schema` to the tools list in `run_conversation`, alongside your three reminder schemas. As always, the loop itself does not change.
 
-## Error isolation: a worthwhile hardening
+### Error isolation: a worthwhile hardening
 
-As written, one failing invocation raises out of `run_batch`, the whole batch becomes a single error result, and CLD loses the successful outputs too. For a teaching example that is acceptable; for production, isolate errors per invocation:
+As written above, one failing invocation raises out of `run_batch`, the whole batch becomes a single error result, and CLD loses your successful outputs too. That is acceptable in a teaching example; in production, isolate errors per invocation:
 
 ```python
 def run_batch(tool_input):
@@ -116,13 +124,15 @@ def run_batch(tool_input):
     return batch_output
 ```
 
-Now CLD sees partial success with per-call errors and can retry just the failures. Also consider guardrails the lesson leaves implicit: cap the number of invocations per batch, forbid batching side-effect tools you would rather approve individually, and never let `batch_tool` invoke itself recursively. A tool that can call any tool is powerful; treat its surface area with respect.
+Now CLD sees partial success with per-call errors and can retry just the failures. Add guardrails the basic version leaves implicit: cap how many invocations one batch may contain, forbid batching side-effect tools you would rather approve individually, and never let `batch_tool` invoke itself recursively. A tool that can call any tool is powerful; treat its surface area with respect.
 
-True parallelism is also available to you: the loop above runs invocations sequentially on your server, saving model round trips but not wall-clock execution time. If the tools are slow network calls, execute them concurrently with threads or asyncio. The batch tool's win — one model turn instead of many — is already banked either way.
+True parallelism is also available to you. The loop above runs invocations sequentially on your server, which saves model round trips but not wall-clock execution time. If your tools are slow network calls, run them concurrently with threads or asyncio. Either way, you have already banked the batch tool's main win: one model turn instead of many.
 
 ## Results
 
-Re-run the two-date question with the batch tool available and the message log changes shape: instead of two sequential `add_duration_to_datetime` requests across two turns, CLD sends one `batch_tool` request containing both calculations as sub-invocations, receives both answers in one result, and replies. Fewer turns, less latency, same correctness.
+Run the same two-date question again with the batch tool available, and watch your message log change shape. Instead of two separate `add_duration_to_datetime` calls across two turns, you see a single call to `batch_tool` containing both calculations as sub-invocations, and CLD receives both answers in one result before replying. Fewer turns, less latency, same correctness.
+
+Reach for this pattern whenever you have multiple independent operations that can execute simultaneously. By "tricking" CLD into batching, you significantly improve the efficiency of your tool-calling workflows.
 
 ## Key takeaways
 

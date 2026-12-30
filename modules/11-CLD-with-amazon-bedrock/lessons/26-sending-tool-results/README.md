@@ -11,9 +11,7 @@
 - Resend history plus tool schemas for the final call.
 - Verify the full cycle end to end with the datetime tool.
 
-## The last step of the cycle
-
-You have a function, a schema, response parsing, and an executor. One step remains: give CLD the results and let it answer. It is mechanically simple, but it is where the statelessness of Bedrock bites hardest, because *you* are responsible for reconstructing the entire conversation on every call. Miss a piece and CLD is reasoning about a conversation with a hole in it.
+You are at the final step. You have a function, a schema, response parsing, and an executor; now you package the tool result parts into a user message and send the entire history back with the original tool schemas. This is where Bedrock's statelessness bites hardest: *you* reconstruct the conversation on every call, and a missing piece leaves CLD reasoning about a conversation with a hole in it.
 
 The complete history for one tool-using turn is three messages:
 
@@ -21,50 +19,63 @@ The complete history for one tool-using turn is three messages:
 2. **Assistant:** CLD's reply, including its text part and `toolUse` parts, exactly as received.
 3. **User:** a message whose content is the list of `toolResult` parts from your executor.
 
-Then you call CLD again with that history — and with the tool schemas, for reasons explained below — and its next reply is the final answer (or another tool request, which Lesson 27's loop handles).
+Then you call CLD again with that history — and with the tool schemas, for reasons explained below — and its next reply is the final answer, or another tool request, which Lesson 27's loop handles.
 
-## Step 1: record the assistant's tool request
+## Adding the Assistant Message
 
-Immediately after receiving CLD's tool-using reply, append it to history before doing anything else:
+First, make sure your conversation history is complete. Immediately after CLD's initial response with the tool use request, add that response to your history:
 
 ```python
 add_assistant_message(messages, parts)
 ```
 
-Order of operations in code should mirror the conversation: receive, record, execute, record results, call again. Recording first guarantees that even if execution throws unexpectedly, your history reflects what CLD actually said — invaluable when debugging from logs. The parts go in verbatim; do not strip the text preamble or reformat the tool requests. CLD's next turn is conditioned on this exact record.
+Order your code to mirror the conversation: receive, record, execute, record results, call again. Recording first means your history reflects what CLD said even if execution throws — invaluable when debugging from logs. Keep the parts verbatim; CLD's next turn is conditioned on this exact record.
 
-## Step 2: run the tools, package the results
+## Running Tools and Creating Tool Results
 
-The executor from the previous lesson returns result parts; they become the content of a user message:
+Your `run_tools()` function from the previous lesson processes all the tool use requests in CLD's response and creates properly formatted tool result parts. Each result includes:
+
+- the tool use ID, matching the original request;
+- the actual output from running the tool;
+- a status indicating success or error.
+
+The function handles both successful executions and errors gracefully, wrapping everything in the structure CLD expects. That includes the error cases, where CLD may decide to retry with corrected arguments instead of answering — but only if you actually send the error result back.
+
+## Adding Tool Results to the Conversation
+
+Once you have your tool results, add them to the conversation as a user message:
 
 ```python
 add_user_message(messages, run_tools(parts))
 ```
 
-Why a *user* message? In the messages protocol, tool results are input provided to the model from outside, so they ride in the user role — the same role that carries questions, documents, and images. It feels odd the first time, since no human typed them, but role here means direction of flow, not authorship. The upgraded `add_user_message` accepts the parts list directly, which is why Lesson 24 taught it to handle both strings and part lists.
+Why a *user* message? In the messages protocol, tool results are input provided to the model from outside, so they ride in the user role — the same role that carries questions, documents, and images. It feels odd the first time, since no human typed them, but role here means direction of flow, not authorship. Your upgraded `add_user_message` accepts the parts list directly, which is why Lesson 24 taught it to handle both strings and part lists.
 
-Each result inside carries its `toolUseId`, output, and status, so CLD can pair every result with its request — including the error cases, where it may decide to retry with corrected arguments instead of answering.
+Each result carries its `toolUseId`, output, and status, so CLD can pair it with its request.
 
-## Step 3: call again, schemas included
+## Final Call to CLD
 
-The final call sends the full history and — critically — the same tool schemas as the first call:
+Send everything back to CLD. You need two elements:
+
+- the complete message history (user → assistant → user), and
+- the original tool schemas.
 
 ```python
 text, parts = chat(messages, tools=[get_current_datetime_schema])
 print(text)
 ```
 
-Omitting the schemas on the follow-up call is a classic bug. The history now references `get_current_datetime` in tool requests and results; without the schema, CLD has no definition of that tool in context and cannot interpret the exchange properly. Schemas are part of the conversation's frame, not a one-time announcement. The rule is simple: if tools were available on the first call of a turn, they travel with every subsequent call in that conversation.
+Including the schemas is crucial, and omitting them on the follow-up call is a classic bug. Your history now references `get_current_datetime` in tool requests and results; without the schema, CLD has no definition of that tool in context, cannot interpret the exchange properly, and would not understand what the tool actually does. Schemas are part of the conversation's frame, not a one-time announcement. Follow the simple rule: if tools were available on the first call of a turn, they travel with every subsequent call in that conversation.
 
-There is a second, subtler reason: CLD might need another tool call after seeing the results. Keeping the schemas attached keeps that option open, which is exactly what multi-step workflows like the reminder project depend on.
+Resending them also keeps another tool call possible after CLD sees the results, which multi-step workflows like your reminder project depend on.
 
-## The whole cycle, assembled
+Here is the whole cycle assembled, so you can verify it end to end:
 
 ```python
 import boto3, json
 from datetime import datetime
 
-client = boto3.client("bedrock-runtime", region_name="us-east-1")
+bedrock = boto3.client("bedrock-runtime", region_name="us-east-1")
 MODEL_ID = "anthropic.CLD-sonnet-4-5-20250929-v1:0"  # pin your version
 
 # --- tool function and schema (Lessons 22-23) ---
@@ -74,8 +85,8 @@ def get_current_datetime(date_format="%Y-%m-%d %H:%M:%S"):
 get_current_datetime_schema = {
     "toolSpec": {
         "name": "get_current_datetime",
-        "description": "Gets the current date and time. Use it whenever you need "
-                       "to know today's date or the current time. "
+        "description": "Report the current date and time. Reach for it whenever you need "
+                       "today's date or the present time. "
                        "Returns a formatted string.",
         "inputSchema": {"json": {
             "type": "object",
@@ -100,12 +111,12 @@ add_assistant_message(messages, parts)          # record the tool request
 add_user_message(messages, run_tools(parts))    # execute, record results
 
 text, parts = chat(messages, tools=[get_current_datetime_schema])
-print(text)  # e.g. "The current date and time is 2025-04-03, 12:54:00."
+print(text)  # a natural sentence giving the retrieved date and time
 ```
 
-In the lesson's run, CLD answered with the retrieved timestamp phrased naturally. That small moment is the proof of the whole architecture: CLD knew the date approximately from context but not the exact time; the tool supplied the fact; CLD supplied the sentence. Neither half alone produces that answer.
+## Success
 
-## Debugging checklist
+When everything works, CLD receives your tool results and provides a complete, informed response. In the lesson's run, CLD retrieved the current time and phrased it naturally, giving the date and time it had just been handed. That small moment proves the whole architecture: CLD knew the date approximately from context but had no access to real-time information like the exact current time; your tool supplied the fact, and CLD supplied the sentence. Neither half alone produces that answer. Your complete tool use cycle is now working: CLD requests a tool, you execute it, you return the results, and CLD incorporates that information into its final response to your user.
 
 When the cycle misbehaves, inspect the history you are sending — print the messages list before the final call. The usual culprits, in order:
 

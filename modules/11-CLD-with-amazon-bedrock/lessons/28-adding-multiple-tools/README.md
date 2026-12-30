@@ -11,14 +11,18 @@
 - Watch CLD chain dependent tool calls to complete a multi-step request.
 - Recognize why the loop from Lesson 27 needs no changes.
 
-## Completing the reminder project
+You have one tool working end to end. Now you add the remaining two and complete the reminder project: `add_duration_to_datetime` and `set_reminder`. The good news is that, with your foundation in place, adding tools is straightforward.
 
-Lesson 22 decomposed "set a reminder for my doctor's appointment a week from Thursday" into three tools. One is built and working end to end. This lesson adds the other two:
+Recall how you decomposed the project earlier: to set a reminder for a doctor's appointment a week from Thursday, you need to get the current datetime, add a duration to it — calendar math CLD is not perfect at and should not improvise — and then set the reminder.
 
-- **`add_duration_to_datetime`** — date arithmetic: given a starting datetime, a duration, and a unit, return the resulting datetime. This exists because calendar math is mechanical computation CLD should not improvise.
-- **`set_reminder`** — the side effect: record a reminder with its content and target datetime. In the course it prints; in your system it would write to a database, enqueue a job, or call a scheduling service.
+## Pre-built Functions and Schemas
 
-In the course notebook, both functions and their schemas are provided pre-built to save time. Here they are written out so the pattern is visible. First the functions:
+To save you time, the course notebook provides both new functions and their JSON schema specifications in earlier code cells:
+
+- **`add_duration_to_datetime`** — handles date arithmetic for various time units.
+- **`set_reminder`** — creates reminders; for now it just prints, but you could extend it to integrate with an actual reminder system, a database, a job queue, or a scheduling service.
+
+Here they are written out, so you can see the pattern you are wiring in. First the functions:
 
 ```python
 from datetime import datetime, timedelta
@@ -52,9 +56,9 @@ def set_reminder(content: str, reminder_datetime: str) -> str:
     return f"Reminder '{content}' set for {reminder_datetime}"
 ```
 
-Both follow Lesson 22's rules: descriptive names, validation with retry-friendly errors, honest return values. Note the unit handling: months and years are deliberately absent from this simple version because they are calendar-relative, not fixed durations — adding "one month" to January 31 is a policy decision, not arithmetic. If your application needs them, implement that policy explicitly (for example with `dateutil.relativedelta`) and say so in the schema.
+Both follow the rules you learned for tool functions: descriptive names, validation with errors CLD can retry from, and honest return values. Note the units you support: months and years are deliberately absent from this simple version, because they are calendar-relative rather than fixed durations. Adding "one month" to January 31 is a policy decision, not arithmetic. If your application needs them, implement that policy explicitly — for example with `dateutil.relativedelta` — and say so in the schema.
 
-Their schemas follow Lesson 23's discipline — what, when, returns, detailed parameters, required-ness mirroring the signatures:
+Each function comes with a corresponding schema that defines its parameters and their types. Write yours with the same discipline as before: what the tool does, when to use it, what it returns, a detailed description per parameter, and required-ness that mirrors the signature:
 
 ```python
 add_duration_to_datetime_schema = {
@@ -114,11 +118,9 @@ set_reminder_schema = {
 }
 ```
 
-## The two touch points
+## Adding Tools to the Conversation
 
-Adding a tool to a working system requires exactly two edits.
-
-**First, advertise it:** include the new schemas in the tools list the conversation loop passes:
+Your first step is to advertise the new tools. In `run_conversation`, add both schemas to the tools array you pass to `chat`:
 
 ```python
 def run_conversation(messages):
@@ -136,34 +138,41 @@ def run_conversation(messages):
     return messages
 ```
 
-**Second, route it:** add a branch per tool in the dispatcher:
+## Wiring Up the Tool Functions
+
+Next, teach `run_tool` to route the new names. Add one conditional branch per tool:
 
 ```python
 def run_tool(tool_name, tool_input):
     if tool_name == "get_current_datetime":
         return get_current_datetime(**tool_input)
-    elif tool_name == "add_duration_to_datetime":
-        return add_duration_to_datetime(**tool_input)
     elif tool_name == "set_reminder":
         return set_reminder(**tool_input)
-    raise Exception(f"Unknown tool name: {tool_name}")
+    elif tool_name == "add_duration_to_datetime":
+        return add_duration_to_datetime(**tool_input)
+    else:
+        raise Exception(f"Unknown tool name: {tool_name}")
 ```
 
-That is all. The loop, the executor, the result formatting, the history handling — untouched. This is the payoff of building the infrastructure generically in Lessons 24–27: capability grows by adding rows to two lists, not by rewriting machinery. When you evaluate a tool-use framework, this is the test to apply: how many places must change to add one tool? Two is good; one (a registry that pairs schema with function) is better; scattered changes are a smell.
+That is all you change. Your loop, your executor, your result formatting, and your history handling stay untouched. This is the payoff of building the infrastructure generically: capability grows by adding rows to two lists, not by rewriting machinery. When you evaluate a tool-use framework, apply this test — how many places must change to add one tool? Two is good; one, via a registry that pairs each schema with its function, is better; scattered changes are a smell.
 
-Forgetting one of the two edits produces characteristic failures worth recognizing. Schema without dispatcher branch: CLD calls the tool, your code raises "unknown tool," and CLD retries or apologizes — visible, debuggable. Dispatcher without schema: the tool simply never gets called, because CLD does not know it exists — silent, and easy to misdiagnose as CLD being unhelpful. When a tool "isn't being used," check the advertisement first.
+Learn to recognize what happens when you forget one of the two edits. If you add the schema but no dispatcher branch, CLD calls the tool, your code raises "unknown tool," and CLD retries or apologizes — loud and debuggable. If you add the branch but no schema, the tool simply never gets called, because CLD does not know it exists — silent, and easy to misdiagnose as CLD being unhelpful. When a tool "isn't being used," check your advertisement first.
 
-## Watching the chain
+## Testing the Complete System
 
-Now test a request that needs all three tools in sequence: "Set a reminder to go to the doctor. The appointment is in 100 days." The dependency chain forces the order:
+With all three tools connected, test a workflow that needs several calls in sequence. Ask CLD to "Set a reminder to go to the doctor. The appointment is in 100 days," and watch the dependency chain force the order:
 
 1. `get_current_datetime` — establish today.
-2. `add_duration_to_datetime` — today plus 100 days, computed exactly.
-3. `set_reminder` — record it at the computed datetime.
+2. `add_duration_to_datetime` — add 100 days to that date, computed exactly.
+3. `set_reminder` — create the reminder at the computed datetime.
 
-CLD narrates its plan in text parts as it goes, requests each tool, consumes each result, and finishes with a confirmation naming the calculated date. Nobody programmed that sequence. It emerges from the tool descriptions plus the loop: CLD reads what each tool does, recognizes the dependencies, and orders the calls. This is the moment tool use stops feeling like an API trick and starts feeling like delegation.
+CLD breaks the request into logical steps, explains its plan in text parts before executing, consumes each result, and finishes with a confirmation naming the calculated date. Nobody programmed that sequence. It emerges from your tool descriptions plus the loop: CLD reads what each tool does, recognizes the dependencies, and orders the calls. This is the moment tool use stops feeling like an API trick and starts feeling like delegation.
 
-It is also where description quality becomes visible. If `add_duration_to_datetime` did not say "instead of calculating dates yourself," CLD might skip it and do the arithmetic in its head — sometimes correctly. The when-to-use guidance in descriptions is steering, and multi-tool systems are steered almost entirely by it.
+It is also where description quality becomes visible. If `add_duration_to_datetime` did not say "instead of calculating dates yourself," CLD might skip it and do the arithmetic in its head — sometimes correctly. The when-to-use guidance in your descriptions is steering, and multi-tool systems are steered almost entirely by it.
+
+## Key Takeaway
+
+Once your foundational tool-use infrastructure is in place, adding a tool takes just two simple steps: include its schema in your tools array, and add a case for its name in your routing function. The initial setup may feel complex, but scaling to many tools becomes very manageable.
 
 ## Key takeaways
 

@@ -11,28 +11,32 @@
 - Refactor `chat` to return text, parts, and stop reason together.
 - Build the conversation loop that runs until CLD stops requesting tools.
 
-## The problem with always running tools
+Once you move to multi-turn conversations, you have to handle more than one kind of reply. CLD may ask you to run a tool, or it may simply answer you. Your code has to cope with both, cleanly, in the same conversation.
 
-The previous lesson's flow assumed CLD requests a tool. Real conversations are mixed: "What time is it?" needs the datetime tool; "What is 1 + 1?" needs nothing. If your code blindly runs the executor after every reply and appends the results, the no-tool case appends an empty user message to history — malformed input that at best confuses CLD and at worst errors. You need a branch: execute tools only when CLD actually asked for them.
+## The Problem with Simple Tool Integration
 
-The API already tells you which case you are in. Every Converse response carries `stopReason`, CLD's own account of why it stopped generating. Branch on that, not on heuristics like scanning for parts or guessing from the text.
+Up to now, your flow has assumed CLD requests a tool every time. Real conversations do not work that way. Ask "What time is it?" and CLD needs your datetime tool. Ask "What is 1+1?" and it needs nothing at all.
 
-## The stop reasons
+If you always try to process tool results after every reply, you will append an empty user message to your history in the second case. That malformed history can confuse CLD, and it can error outright. You need a branch: run tools only when CLD actually asked for them.
 
-Four values cover the situations this course encounters:
+You do not have to guess which case you are in. Every Converse response tells you, through `stopReason` — CLD's own account of why it stopped generating. Branch on that value rather than scanning parts or inferring intent from the text.
 
-| `stopReason` | Meaning | Your move |
-|--------------|---------|-----------|
-| `"tool_use"` | CLD wants tool(s) executed | Run them, append results, call again |
-| `"end_turn"` | CLD finished its reply | Present the answer; turn over |
-| `"max_tokens"` | Output hit your token limit | Handle truncation: raise the limit or continue |
-| `"stop_sequence"` | CLD emitted a stop sequence you set | Parse accordingly; turn over |
+## Stop Reasons
 
-Treating `max_tokens` as a normal finish is a subtle production bug: the answer looks complete but was cut off mid-thought. The stop reason is how you tell a conclusion from an interruption, so log it on every call.
+You will meet four values in this course:
 
-## Refactoring chat to return everything
+| `stopReason` | What it means | What you do |
+|--------------|---------------|-------------|
+| `"tool_use"` | CLD wants one or more tools run | Run them, append the results, and call again |
+| `"end_turn"` | CLD finished its reply | Show the answer; the turn is over |
+| `"max_tokens"` | The reply hit your output limit | Treat it as truncated: raise the limit or continue |
+| `"stop_sequence"` | CLD emitted a stop sequence you set | Parse accordingly; the turn is over |
 
-The tuple return from earlier lessons has outgrown itself. Return a dictionary carrying all three things callers need:
+Pay special attention to `"max_tokens"`. If you treat it as a normal finish, a reply that was cut off mid-thought can look complete to your users. That is a subtle production bug, and the stop reason is how you tell a conclusion from an interruption. Log it on every call.
+
+## Improving the Chat Function
+
+First, update `chat` so it hands back everything your loop needs in one dictionary, instead of returning text and parts separately:
 
 ```python
 def chat(messages, system=None, temperature=1.0, stop_sequences=None, tools=None):
@@ -57,11 +61,11 @@ def chat(messages, system=None, temperature=1.0, stop_sequences=None, tools=None
     }
 ```
 
-Note the text extraction: join *all* text parts rather than assuming the first part is text. In tool-using replies the preamble may be absent, and in long replies text may be split. Filtering by type is the robust pattern everywhere in this section.
+Notice how you build `text`: you join every text part you find, filtering by type, instead of assuming the first part holds the text. A tool-using reply may have no preamble at all, and a long reply may split its text across parts. Filtering is the robust pattern, and you will use it throughout this section.
 
-## The conversation loop
+## Building a Conversation Loop
 
-With stop reason available, the full turn becomes a loop:
+Now write the function that drives a full turn:
 
 ```python
 def run_conversation(messages):
@@ -79,29 +83,31 @@ def run_conversation(messages):
     return messages
 ```
 
-Read it as the four-step exchange from Lesson 21, generalized. Each iteration sends history, records CLD's reply verbatim, and then branches: tool request means execute, append results, and loop; anything else means the turn is complete. The loop naturally supports chains — CLD requests the datetime, sees the result, requests a calculation based on it, sees that, then answers — with no change to the code. That chainability is what turns tool use into agency: the model decides the sequence, your loop just keeps the conversation turning.
+Read each pass through the loop as five steps. You send the current history to CLD. You record CLD's reply in the history exactly as it arrived. You check whether CLD stopped to request a tool. If it did, you run the tools, append their results as a user message, and go around again. If it did not, you exit — the turn is complete.
 
-Two production hardening notes the basic loop omits. First, bound the iterations: a model that keeps requesting tools forever will happily burn your budget, so cap the loop (ten rounds is a common starting point) and decide what happens at the cap — a graceful message to the user beats an infinite bill. Second, print statements are for learning; real systems log each iteration's stop reason, tool names, and latencies, because "the agent did something weird" is only debuggable with a trace.
+Because the loop repeats, chains come for free. CLD can request the datetime, see the result, request a calculation based on it, see that result, and only then answer, with no change to your code. That chainability is what turns tool use into agency: CLD decides the sequence, and your loop simply keeps the conversation turning.
 
-## Testing both branches
+Two hardening notes before you take this to production. First, bound the iterations. A model that keeps requesting tools will happily keep spending your budget, so cap the loop — ten rounds is a common starting point — and decide what happens at the cap. A graceful message to the user beats an infinite bill. Second, `print` is for learning. In a real system, log each round's stop reason, tool names, and latencies, because "the agent did something weird" is only debuggable when you have a trace.
 
-Verify the loop against one question of each kind:
+## Testing the Implementation
+
+Test one question of each kind, so you exercise both branches:
 
 ```python
+# Tool-requiring question
 messages = []
 add_user_message(messages, "What time is it?")
-run_conversation(messages)   # tool branch: request, execute, answer
+run_conversation(messages)
 
+# Simple question
 messages = []
-add_user_message(messages, "What is 1 + 1?")
-run_conversation(messages)   # direct branch: answer immediately
+add_user_message(messages, "What is 1+1?")
+run_conversation(messages)
 ```
 
-The first should show the preamble, execute the datetime tool, and finish with the time. The second should answer directly with no tool activity and — critically — no empty messages appended to history. Testing the negative case is what proves the branch works; most tool-use bugs live in the path where nothing should happen.
+For the time question, expect CLD to use the datetime tool, then finish with the time. For the math question, expect a direct answer with no tool activity — and, critically, no empty messages appended to your history. Testing that negative case is what proves your branch works; most tool-use bugs live in the path where nothing should happen.
 
-## Why this pattern scales
-
-Everything after this lesson is variation on the loop. Adding tools changes the schema list and the dispatcher, not the loop. Parallel calls change how many requests one iteration executes, not the loop. Extraction forces a tool and reads its arguments instead of looping. When you later meet agents, recognize this loop wearing a bigger coat: observe, decide, act, repeat until done. Mastering it here, with one harmless datetime tool, is the cheapest place to build that intuition.
+This pattern scales as you add tools. More tools change your schema list and your dispatcher, not the loop. Parallel calls change how many requests one pass executes, not the loop. Extraction, which you will meet shortly, forces a tool and reads its arguments instead of looping. When you later meet agents, you will recognize this same loop in a bigger coat: observe, decide, act, and repeat until done. Master it here, with one harmless datetime tool, and you build that intuition at the cheapest possible price.
 
 ## Key takeaways
 

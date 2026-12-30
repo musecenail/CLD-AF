@@ -11,39 +11,45 @@
 - Implement handlers for the view, create, str_replace, and insert commands.
 - Apply the safety discipline file-editing tools demand.
 
-## A tool CLD already knows
+The Text Editor Tool is CLD's built-in capability that gives it file system access and text editing abilities. Unlike the other tools you have built, where you write both the schema and the implementation, CLD already knows how to request text editor operations — you just need to handle those requests.
 
-Every tool so far required two artifacts from you: a schema describing it and a function implementing it. The text editor tool splits that pair. The schema is built into CLD — it already knows how to request file operations — and you provide only the implementation: code on your server that actually reads and writes files when CLD asks.
+## What the Text Editor Tool Does
 
-What it gives CLD is the working surface of a software engineer:
+This tool gives CLD the ability to work with files and directories the way a software engineer would:
 
-- **View** a file's contents, or a directory listing.
-- **View a line range** of a large file instead of the whole thing.
-- **Replace** an exact string in a file with new text.
-- **Create** a new file with given contents.
-- **Insert** text at a specific line number.
+- View file or directory contents.
+- View specific ranges of lines in a file, instead of the whole thing.
+- Replace text in files.
+- Create new files.
+- Insert text at specific line numbers.
 
-With those primitives plus the conversation loop, CLD can read a codebase, explain it, fix bugs, add features, create test files, and refactor across files — the foundation of coding-assistant products. This lesson is the bridge from the tool-use mechanics you have built to the agentic applications later in the course.
+With those primitives plus your loop, CLD can read a codebase, explain it, fix bugs, add features, create tests, and refactor. This bridges your tool-use mechanics to later agentic applications and coding-assistant products.
 
-## Versions and names
+## How It Works
 
-The tool is versioned, and the version must match your model generation:
+The Text Editor Tool differs from your custom tools because only the JSON schema is built into CLD. You still provide the actual implementation.
+
+For your reminder tools, you wrote both sides: the schema and the function. Here CLD already has the schema; you write the functions handling its view, edit, and create requests, and your server reads and writes the files.
+
+## Setting Up the Tool
+
+To use the tool, you provide the tool version that matches your model:
 
 ```python
-# CLD 4 and later models
-text_editor_version = "text_editor_20250728"
+# For CLD 4 and later models
+text_editor = "text_editor_20250728"
 
-# Earlier CLD models
-# text_editor_version = "text_editor_20250124"
+# For earlier CLD models
+text_editor = "text_editor_20250124"
 ```
 
-The version determines details you must handle correctly. With the newer version, requests arrive under the tool name `str_replace_based_edit_tool` and four commands exist: `view`, `str_replace`, `create`, `insert`. With the older `text_editor_20250124`, the tool name is `str_replace_editor` and there is an additional `undo_edit` command. Mismatching version, name, and handler is a classic setup bug: CLD requests a tool your dispatcher does not recognize, and the loop fills with unknown-tool errors. Pin the version alongside your model ID and treat them as a pair.
+The version determines details you must handle correctly, so pin it alongside your model ID and treat the two as a pair. The rest of this lesson uses the CLD 4 and later version, `text_editor_20250728`: requests arrive under the tool name `str_replace_based_edit_tool`, and four commands exist — `view`, `str_replace`, `create`, and `insert`. With the earlier `text_editor_20250124`, the tool name is `str_replace_editor` instead, and an additional `undo_edit` command also exists. Mismatching version, name, and handler is a classic setup bug: CLD requests a tool your dispatcher does not recognize, and your loop fills with unknown-tool errors.
 
-You also extend your `chat` helper to accept the text editor configuration and include it in the request's tool configuration, so CLD knows the capability is available. The exact envelope follows the Bedrock tool configuration pattern from earlier lessons; the conceptual point is that declaring the built-in tool replaces writing a schema.
+You also modify your `chat` function to accept the text editor parameter and include it in the model configuration, following the Bedrock tool configuration pattern from earlier lessons, so CLD knows the capability is available. Declaring the built-in tool replaces writing a schema; that is the conceptual point.
 
-## Handling the commands
+## Tool Commands
 
-Requests arrive as ordinary `toolUse` parts whose `input` contains a `command` field plus command-specific arguments. Your dispatcher branches on the tool name, then on the command:
+When CLD wants to use the text editor, it sends back tool-use requests carrying specific commands. The requests arrive as ordinary `toolUse` parts whose `input` contains a `command` field plus command-specific arguments. Your implementation needs to handle all four commands — `view`, `str_replace`, `create`, and `insert` — so your dispatcher branches on the tool name, then on the command:
 
 ```python
 def run_tool(tool_name, tool_input):
@@ -78,7 +84,7 @@ def run_tool(tool_name, tool_input):
     raise Exception(f"Unknown tool name: {tool_name}")
 ```
 
-The `text_editor_tool` object is yours to implement. A compact, safe version:
+The `text_editor_tool` object is yours to implement. Here is a compact, safe version:
 
 ```python
 from pathlib import Path
@@ -131,21 +137,31 @@ class TextEditorTool:
 text_editor_tool = TextEditorTool(root="./workspace")
 ```
 
-Several design choices here are load-bearing. Paths are resolved and confined to a workspace root, so `../../etc/passwd` cannot escape — CLD chooses paths, and your implementation decides what is reachable. `str_replace` demands the old string occur exactly once; zero occurrences means CLD is editing from a stale view, and multiple occurrences means the edit is ambiguous, and both should error back so CLD re-views and retries rather than guessing. `create` refuses to overwrite. Each returns a short confirmation string that becomes the tool result.
+Several design choices here are load-bearing. You resolve every path and confine it to a workspace root, so `../../etc/passwd` cannot escape: CLD chooses the paths, and your implementation decides what is reachable. Your `str_replace` demands that the old string occur exactly once — zero occurrences means CLD is editing from a stale view, and multiple occurrences means the edit is ambiguous, and both should error back so CLD re-views and retries rather than guessing. Your `create` refuses to overwrite an existing file. And each command returns a short confirmation string, which becomes the tool result CLD sees.
 
-## A worked interaction
+## Example: File Analysis
 
-Ask: "Write a one-sentence description of the code in ./main.py." CLD requests `{"command": "view", "path": "./main.py"}`. Your handler reads the file — say it contains a small `hello` function printing a greeting — and returns the contents as the tool result. CLD then answers with the description. One loop iteration, exactly the machinery from Lessons 24–27; only the tool is new.
+Here is how the tool works in practice. Ask CLD to "Write a one sentence description of the code in the ./main.py file," and this happens: CLD sends a tool-use request with `{"command": "view", "path": "./main.py"}`. Your server uses your TextEditorTool class to read the file — say it holds a small `hello` function printing a greeting — and returns the contents as the tool result. CLD then provides its analysis of the code it read. One loop iteration, exactly the machinery you already built; only the tool is new.
 
-Scale the request up: "Write a function to calculate pi to the fifth digit in main.py, then create a test.py file to test it." Now CLD chains: view the file, insert or replace to add the function, create the test file, possibly view again to verify. The loop you built carries the whole sequence, and CLD plans the order. That is the coding-assistant pattern in miniature.
+## Practical Applications
 
-## Safety discipline
+The Text Editor Tool essentially turns CLD into a code assistant that can:
+
+- Read existing code and provide analysis.
+- Create new files and functions.
+- Modify existing code.
+- Set up test files.
+- Refactor code across multiple files.
+
+Scale your request up: ask CLD to "write a function to calculate pi to the 5th digit in main.py, then create a test.py file to test it." CLD reads the existing file, adds the new function with insert or replace, creates the test file, and may view again to verify — chaining the commands through your loop while it plans the order. That is the coding-assistant pattern in miniature, and it is how you build Al-powered development tools similar to modern code editors with integrated Al features, where you request code changes and have them implemented directly in your file system.
+
+### Safety discipline
 
 File editing is the first tool in this section with real destructive potential, so treat it accordingly:
 
-- **Confine the root.** Resolve every path and reject escapes, as above. Never hand CLD your home directory or filesystem root.
+- **Confine the root.** Resolve every path and reject escapes, as above. Never hand CLD your home directory or your filesystem root.
 - **Prefer exact-match edits.** The unique-`old_str` rule prevents ambiguous or stale edits.
-- **Version control underneath.** Run in a git working tree so every CLD edit is diffable and revertible. The undo story should be git, not hope.
+- **Version control underneath.** Run in a git working tree so every CLD edit is diffable and revertible. Your undo story should be git, not hope.
 - **Review before trusting.** For consequential codebases, surface diffs for human approval, or run tests automatically after edits and feed failures back through the loop.
 - **Mind secrets.** A viewable workspace is a readable workspace; keep credentials out of it entirely.
 

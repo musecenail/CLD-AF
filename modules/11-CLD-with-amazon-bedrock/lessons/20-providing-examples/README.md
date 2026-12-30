@@ -12,19 +12,37 @@
 - Mine your evaluation report for high-scoring outputs to reuse as examples.
 - Annotate examples with why they are good.
 
-## Showing beats telling
+In this lesson, you will learn one of the most effective prompt engineering techniques you will use: providing examples. The approach is called **one-shot prompting** when you give CLD a single sample and **multi-shot prompting** when you give it several. Either way, you show CLD sample input and output pairs to guide its responses.
 
-Some requirements are easy to demonstrate and painful to describe. Exact output formats, tone, classification boundaries, handling of sarcasm — a paragraph of specification gestures at these, while one concrete input/output pair pins them down. Providing examples, called **one-shot prompting** with a single example and **multi-shot prompting** with several, is among the most effective techniques in this section precisely because it replaces interpretation with imitation.
+Some requirements are easy to demonstrate and painful to describe: exact formats, tone, classification boundaries, sarcasm. A paragraph of specification only gestures at these, while one concrete input/output pair pins them down, replacing interpretation with imitation.
 
-Consider sentiment classification: label a short post "Positive" or "Negative." Most posts are easy. The hard ones are sarcastic — praise-shaped sentences whose meaning is the opposite, like celebrating a flight delay. An instruction saying "watch out for sarcasm" helps a little; CLD still has to guess where you draw the line. An example draws the line for you:
+## How Examples Work
+
+Let's look at a sentiment analysis example. Say you want CLD to categorize whether a short post is positive or negative, answering with the label "Positive" or "Negative." Most posts are easy. The challenge is sarcasm. A post that praises a famously terrible film as the finest the author has seen in ages looks positive on the surface, but it is actually sarcastic and negative.
+
+Telling CLD to watch out for sarcasm helps a little, but it still has to guess where you draw the line. An example draws it for you, and CLD generalizes from a demonstrated judgment far more reliably than from an abstract warning.
+
+## Adding Examples to Your Prompt
+
+To handle cases like that, add examples that show CLD exactly how you want it to respond: a clearly positive post labelled "Positive," and a sarcastic one labelled "Negative." Notice the key elements that make an example block work:
+
+1. **A clear introduction.** Tell CLD what you are showing it, for example that what follows is a sample input together with an ideal response. Without that framing, CLD may treat the example as part of the task and answer the sample instead of the real input.
+2. **XML tags for structure.** Wrap the pair in `<sample_input>` and `<ideal_output>` tags, applying the previous lesson, so CLD can tell sample from task. With several examples, put them inside an outer `<examples>` block so the whole set reads as reference material.
+3. **A concrete, correct pair.** The sample output must be exactly what you would want for that input, in the exact format you want it. CLD imitates format faithfully, including your mistakes, so a sloppy example teaches sloppiness with great reliability.
+
+Then present the real input, clearly separated, after the examples. Order matters: examples first establish the pattern, and the task last is what CLD acts on.
+
+## Handling Corner Cases
+
+For tricky scenarios like sarcasm, you can provide multiple examples, which is multi-shot prompting, and add context that highlights what CLD should watch for:
 
 ```text
-Be especially careful with posts that contain sarcasm.
+Pay particular attention to posts that use sarcasm.
 
-For example:
+Here is an example:
 
 <sample_input>
-Oh yeah, I really needed a flight delay tonight. Excellent!
+Oh, wonderful, a flight delay is exactly what I needed tonight!
 </sample_input>
 
 <ideal_output>
@@ -32,58 +50,48 @@ Negative
 </ideal_output>
 ```
 
-Now the boundary is concrete: surface-positive wording plus an obviously bad event equals Negative. CLD generalizes from the demonstrated judgment far more reliably than from the abstract warning.
+Now the boundary is concrete: surface-positive wording attached to an obviously bad event counts as Negative.
 
-## Anatomy of a good example block
+Notice where the value concentrates. Examples covering only easy cases add little, because CLD already handles those; they earn their keep at the edges: ambiguous classifications (sarcasm, mixed sentiment, borderline categories), complex formats (nested JSON, report layouts, exact label vocabularies), and judgment calls such as what counts as "urgent."
 
-Three elements make examples work:
+Choose examples covering your most important use cases *and* the cases your evaluation shows CLD getting wrong; every recurring failure is a candidate. One example per failure mode is usually enough, while ten near-identical ones mostly burn tokens. Multi-shot earns its cost when the boundary is multi-dimensional, so sarcasm, understatement, and mixed reviews each need a demonstration.
 
-1. **A clear introduction.** Say what you are showing: that this is a sample input with its ideal response. Without the framing, CLD may treat the example as part of the task — answering the sample instead of the real input.
-2. **XML structure.** `<sample_input>` and `<ideal_output>` tags delimit the pair, applying the previous lesson. With several examples, wrap them in an outer `<examples>` block so the whole set reads as reference material.
-3. **A representative, correct pair.** The output must be exactly what you would want for that input, in the exact format you want it. CLD imitates format faithfully — including your mistakes. A sloppy example teaches sloppiness with great reliability.
+## When to Use Examples
 
-Then present the real input, clearly separated, after the examples. Order matters: examples first establish the pattern; the task last is what CLD acts on.
+Examples are particularly useful for:
 
-## Corner cases are the point
+- **Capturing corner cases** or edge scenarios that prose handles badly.
+- **Defining complex output formats**, such as a specific JSON structure.
+- **Showing CLD exactly what good output looks like**, rather than describing it and hoping.
 
-If examples only covered easy cases, they would add little — CLD already handles those. Their value concentrates at the edges:
+## Finding Good Examples from Evaluations
 
-- **Ambiguous classifications** (sarcasm, mixed sentiment, borderline categories).
-- **Complex output formats** (nested JSON, specific report layouts, exact label vocabularies).
-- **Judgment calls** (what counts as "urgent," how much detail is enough).
+You do not have to author examples from scratch. Look through your evaluation HTML report for the highest-scoring outputs, ideally a 10 or your best score, and promote that input/output pair into the prompt. Evaluation discovers what good looks like; examples teach the prompt to reproduce it.
 
-Choose examples that cover your most important use cases *and* the cases your evaluation shows CLD getting wrong. That second source is the systematic one: every recurring failure in the report is a candidate example. One example per failure mode is usually enough; ten near-identical examples mostly burn tokens. Multi-shot earns its cost when the boundary is genuinely multi-dimensional — say, sarcasm, understatement, and mixed reviews each need their own demonstration.
+Two cautions. First, verify the output yourself: a grader can occasionally score a flawed output highly, and baking that flaw into every future prompt is worse than no example. Second, the example now costs input tokens on every call. One excellent example is cheap insurance; five long ones must justify their rent in the score.
 
-## Mining examples from your evaluation
+## Adding Context to Examples
 
-You do not have to author examples from scratch. Your evaluation report already contains outputs your grader scored. Find the highest-scoring ones — ideally a 10, or whatever your best is — and promote that input/output pair into the prompt as an example. This closes a satisfying loop: evaluation discovers what good looks like, and examples teach the prompt to reproduce it.
-
-Two cautions. First, verify the promoted output yourself; a grader can occasionally award a high score to a flawed output, and baking that flaw into every future prompt is worse than no example. Second, remember the example now lives in the prompt for every call, costing input tokens each time. One excellent example is cheap insurance; five long ones need to justify their rent in the evaluation score.
-
-## Explaining why the example is good
-
-An example shows *what*; a short annotation adds *why*, and the why helps CLD generalize to inputs that differ from the sample:
+You can make an example even more effective by explaining why it is good. After the example output, add a brief explanation:
 
 ```text
 <ideal_output>
 [the example meal plan]
 </ideal_output>
 
-This plan is a good example because it is clearly structured by meal,
-gives exact foods and quantities, and matches the athlete's goal and
+This plan works well because it is organized clearly by meal, gives
+exact foods and quantities, and fits the athlete's goal and
 restrictions without including any restricted food.
 ```
 
-Keep annotations brief and focused on the properties you care about — the same properties your guidelines and criteria name. You are effectively telling CLD which features of the example are the lesson and which are incidental. Without that guidance, CLD might imitate an incidental feature (the specific foods, say) instead of the structural ones (portions, timing, restriction compliance).
+An example shows *what*; the annotation adds *why*, helping CLD generalize to inputs that differ from the sample. Keep it brief and focused on the properties your guidelines and criteria name. You are marking which features are the lesson and which are incidental; without that, CLD might imitate the specific foods instead of portions, timing, and restriction compliance.
 
-## Examples in the meal-plan prompt
-
-Assembled, the running prompt now stacks all four techniques: a clear direct commission, specific guidelines, tagged input, and a worked example drawn from a top-scoring evaluation output:
+Let's assemble the running prompt with all four techniques stacked together: a clear, direct commission, specific guidelines, tagged input, and a worked example drawn from a top-scoring evaluation output.
 
 ```python
 def run_prompt(prompt_inputs):
     prompt = f"""
-    Generate a one-day meal plan for an athlete that meets their dietary restrictions.
+    Generate a one-day meal plan for an athlete that respects their dietary restrictions.
 
     <athlete_information>
     - Height: {prompt_inputs["height"]}
@@ -93,14 +101,14 @@ def run_prompt(prompt_inputs):
     </athlete_information>
 
     Guidelines:
-    1. Include an accurate daily calorie amount.
-    2. Show protein, fat, and carbohydrate amounts.
-    3. Specify when to eat each meal.
-    4. Use only foods that fit the restrictions.
-    5. List all portion sizes in grams.
-    6. Keep it budget-friendly if the inputs mention a budget.
+    1. State an accurate calorie total for the day.
+    2. Show the amounts of protein, fat, and carbohydrates.
+    3. Say what time each meal should be eaten.
+    4. Choose only foods that fit the restrictions.
+    5. Give every portion size in grams.
+    6. Keep costs down if the inputs mention a budget.
 
-    Here is an example of a well-structured plan for a different athlete:
+    Here is a sample input with an ideal response, for a different athlete:
 
     <sample_input>
     Height: 178 cm, Weight: 82 kg, Goal: build muscle,
@@ -121,15 +129,18 @@ def run_prompt(prompt_inputs):
     return chat(messages)
 ```
 
-Note the example athlete differs from any test case. Examples should teach the pattern, not leak an answer.
+Notice that the example athlete differs from any test case. Examples should teach the pattern, not leak an answer.
 
-## Best practices
+## Best Practices
 
-- Structure examples with XML tags and introduce them explicitly.
-- Choose representative examples plus corner cases from your failure analysis.
-- Promote verified top-scoring evaluation outputs instead of inventing examples.
-- Annotate why each example is good, naming the properties that matter.
-- Re-measure after adding examples; keep only what the score justifies, since examples cost tokens on every call.
+- **Use XML tags** to structure your examples clearly, and introduce them explicitly so CLD knows what you are showing it.
+- **Choose representative examples** that cover your most important use cases.
+- **Include corner cases** that might trip up the model, drawn from your failure analysis.
+- **Promote verified top-scoring evaluation outputs** instead of inventing examples from scratch.
+- **Explain why examples are good** when it is not obvious, naming the properties that matter.
+- **Re-measure after adding examples**, and keep only what the score justifies, since examples cost tokens on every call.
+
+One-shot and multi-shot prompting will quickly become essential tools in your prompt engineering toolkit, especially when you need consistent, well-formatted outputs or want to handle tricky edge cases reliably.
 
 ## Key takeaways
 

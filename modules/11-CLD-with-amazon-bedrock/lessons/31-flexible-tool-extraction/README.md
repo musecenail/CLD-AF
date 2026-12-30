@@ -11,15 +11,13 @@
 - Change the extraction shape by editing one prompt line.
 - Choose between flexible and dedicated schemas based on stakes and stability.
 
-## The schema-authoring tax
+Writing detailed JSON schemas for structured data extraction can be a real pain point. Every new data shape demands a new schema — properties, types, descriptions, required lists, nesting — and while you are prototyping, when the shape changes daily as you learn what you actually need, that tax dominates. You spend more time maintaining schemas than evaluating whether your extraction is any good.
 
-The previous lesson's extraction is reliable, but every new data shape demands a new detailed JSON schema: properties, types, descriptions, required lists, nesting. While you are prototyping — when the shape changes daily as you learn what you actually need — that tax dominates. You spend more time maintaining schemas than evaluating whether the extraction is any good.
+There is a clever workaround: specify your desired data structure directly in your prompt instead of creating complex schemas.
 
-Flexible extraction removes the tax with a neat inversion: instead of describing the structure in the schema, describe it in the prompt, and give CLD one generic tool that accepts whatever object it produces. You keep the tool-calling machinery (forced call, arguments as data) and drop the per-shape schema work.
+## The Flexible Schema Approach
 
-## The generic to_json tool
-
-The trick is an input schema that accepts any object: type `object` with `additionalProperties` allowed, and no fixed properties:
+Instead of writing a detailed schema for every extraction task, you create one generic tool called `to_json` that accepts any object structure. The key is setting its input schema to allow additional properties, with no fixed properties of its own:
 
 ```python
 to_json_schema = {
@@ -37,11 +35,22 @@ to_json_schema = {
 }
 ```
 
-One schema, written once, reused for every extraction task in your application. Because there are no declared properties, nothing constrains the argument shape — which is precisely the point, and precisely the risk discussed below.
+Because you declare no properties, nothing constrains the shape CLD passes — precisely the point, and precisely the risk below.
 
-## Specifying structure in the prompt
+This removes a major pain point: constantly writing and managing large JSON schemas. Your results will not be quite as good as with a dedicated schema, but you still get high-quality JSON output with much less setup work. You keep the tool-calling machinery — the forced call, the arguments as data — and drop the per-shape schema work.
 
-The structure specification moves into the prompt, written as a small typed sketch with comments:
+## How It Works
+
+Your process is straightforward:
+
+- Create a single flexible schema that accepts any object structure.
+- In your prompt, specify exactly what data structure you want.
+- Tell CLD to call the `to_json` tool with your specified structure.
+- Use `tool_choice` to force CLD to use your tool.
+
+## Setting Up the Prompt
+
+When you write your prompt, be very explicit about the structure you want. Here is how you structure the request, extracting the same article details as the previous lesson:
 
 ```python
 messages = []
@@ -60,49 +69,53 @@ When you call to_json, pass in the following structure:
     "topics": list[str], # list of topics mentioned in the article
 }}
 """)
+```
 
+Notice the details. You still tag the article with XML, keeping your data and your instruction separate. You write the structure as a small typed sketch, using Python-ish annotations (`str`, `list[str]`) with a comment per field; CLD reads this fluently, and your comments carry the same semantic guidance that property descriptions carried in the dedicated schema. The doubled braces are f-string escaping — the one syntactic annoyance of embedding a literal structure in a formatted prompt. If it bites, build your prompt with concatenation or a template instead.
+
+## Making the API Call
+
+Your API call uses the flexible schema and forces tool usage, then reads the data from the arguments exactly as before:
+
+```python
 result = chat(messages, tools=[to_json_schema], tool_choice="to_json")
 tool_part = next(p for p in result["parts"] if "toolUse" in p)
 extracted = tool_part["toolUse"]["input"]
 ```
 
-Several details to notice. The article is still XML-tagged, keeping data and instruction separate. The structure sketch uses Python-ish type annotations (`str`, `list[str]`) with a comment per field — CLD reads this fluently, and the comments carry the same semantic guidance that property descriptions carried in the dedicated schema. The doubled braces are f-string escaping, the one syntactic annoyance of embedding a literal structure in a formatted prompt; building the prompt with concatenation or a template avoids it if it bites.
+Forcing still matters: `tool_choice="to_json"` guarantees the call happens and your data arrives as arguments rather than prose. Flexible describes the shape, not whether CLD may decline.
 
-Forcing still matters: `tool_choice="to_json"` guarantees the call happens and the data arrives as arguments rather than prose. Flexible refers to the shape, not to whether CLD may decline.
+## Easy Structure Changes
 
-## Changing shape is a one-line edit
-
-The payoff shows when requirements move. Want a topic count added? Add one line to the sketch:
+The real advantage becomes clear when you need to modify your data structure. Instead of rewriting an entire schema, you simply update your prompt. Want to add a field for the number of topics? Add one line to your sketch:
 
 ```text
 "num_topics": int,  # number of topics mentioned
 ```
 
-No schema edit, no redeploy of tool definitions, no keeping two artifacts in sync. During exploration — trying fields, dropping them, renaming them — this iteration speed is the difference between testing five shapes in an afternoon and testing one. It also lowers the barrier for teammates who can write a prompt sketch but balk at JSON Schema.
+That is it — no schema changes, no redeploy, nothing to keep in sync. During exploration, when you are trying fields, dropping them, and renaming them, this iteration speed is the difference between testing five shapes in an afternoon and testing one. It also lowers the barrier for teammates who can write a prompt sketch but balk at JSON Schema.
 
-## What you give up
+Be honest with yourself about what you give up. Your results are somewhat less reliable than with a dedicated schema, because nothing now enforces types, required fields, or enums: CLD can omit a field, return a string where you wanted an int, or invent an extra key. So validate your extracted dictionary defensively — check presence and types before you use it, and decide what a malformed extraction means for your pipeline: retry, default, or fail loudly.
 
-Honesty about the trade: results are somewhat less reliable than a dedicated schema. The schema no longer enforces types, required fields, or enums, so CLD can omit a field, return a string where you wanted an int, or invent an extra key. Your code must therefore validate the extracted dictionary defensively — check presence and types before use, and decide what a malformed extraction means for your pipeline (retry, default, or fail loudly).
+## When to Use Each Approach
 
-The course's rule of thumb: flexible extraction delivers roughly 90% of the quality for 10% of the setup. Treat that as a directional claim to verify on your task with an evaluation, not a guarantee — but the shape of the trade is real.
+The flexible schema approach works great for:
 
-## Choosing between the approaches
+- Rapid prototyping and experimentation, while your shape is still moving.
+- Simple, flat data extraction tasks.
+- Situations where you frequently change your data requirements and schema maintenance is the bottleneck.
+- Extractions a human reviews, so occasional shape drift is caught cheaply.
 
-Use **flexible extraction** when:
+Stick with dedicated schemas for:
 
-- Prototyping or experimenting; the shape is still moving.
-- The extraction is simple and flat.
-- Requirements change frequently and schema maintenance is the bottleneck.
-- A human reviews outputs, so occasional shape drift is caught cheaply.
+- Critical production data extraction that feeds systems unattended.
+- Complex, deeply nested data structures.
+- When you need the highest possible accuracy and enforced vocabularies, such as enums and ranges.
+- Shapes that have stabilized, where you pay the schema tax once and amortize it.
 
-Use a **dedicated schema** when:
+Combine both over time: prototype flexibly, then promote a settled, high-stakes shape to a dedicated schema; your sketch translates directly into its properties.
 
-- The extraction feeds critical production systems unattended.
-- The structure is complex or deeply nested.
-- You need maximum accuracy and enforced vocabularies (enums, ranges).
-- The shape has stabilized — at which point the schema tax is paid once and amortized.
-
-A natural lifecycle combines both: prototype flexibly, evaluate, and once the shape settles and the stakes rise, promote it to a dedicated schema. The prompt sketch you iterated on translates directly into schema properties, so little work is wasted.
+The flexible approach gives you about 90% of the quality with 10% of the setup work, making it perfect for most cases where you need structured data extraction without the schema management overhead. Treat that ratio as a directional claim to verify on your own task with an evaluation, not a guarantee — but the shape of the trade is real.
 
 ## Key takeaways
 
