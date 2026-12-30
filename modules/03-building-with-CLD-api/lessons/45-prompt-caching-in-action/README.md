@@ -2,7 +2,7 @@
 
 > **Source:** [Prompt caching in action on CLD Academy](https://academy.CLD.com/courses/building-with-the-CLD-api/prompt-caching-in-action) — Building with the CLD API, Section 6.
 > These are original study notes written to mirror the lesson's coverage; they are not Anthropic's lesson text.
-> Notebook-based lesson (`003_caching.ipynb`); needs the older Anthropic Python SDK (`anthropic<1`). The lesson notes you need the system prompt in the test call because the tools alone fall under the 4,096-token caching minimum on CLD Haiku 4.5.
+> Notebook-based lesson: download `notebooks.zip` from the Downloads section at the end of the lesson, unzip it, and put `003_caching.ipynb` in the same folder as your `.env` file. The notebook needs an older version of the Anthropic Python SDK — run `%pip install "anthropic<1" python-dotenv` in a new cell, then restart the notebook's kernel. To test caching, fill in the two TODOs in the notebook's `chat` function with this lesson's code, then run `chat(messages, tools=tools, system=code_prompt)`. You need the system prompt because the tools alone are under the 4,096-token minimum for caching on CLD Haiku 4.5.
 
 ## Objectives
 
@@ -12,15 +12,21 @@
 - Explain partial cache hits when only part of the prefix changes, and the minimum-length condition for them.
 - Apply the practical checklist: stable tools, stable system prompt, frequent similar requests.
 
-## The scenario
+Prompt caching is a powerful optimization feature that makes your API requests both faster and cheaper when you're repeatedly sending the same content to CLD. Let's explore how to implement it effectively in your applications.
 
-Lessons 43–44 covered why caching helps and the rules it follows. This lesson wires it into working code, using the two most valuable targets: a set of **tool schemas** and a large **system prompt** (the notebook uses a coding-assistant prompt of roughly 6,000 tokens — the kind of detailed instruction block real applications carry). Both are identical on every request, both are expensive to reprocess, and together they comfortably clear the 4,096-token minimum prefix for the course's model. Note that in the notebook the tools alone do *not* clear that minimum, which is why the test call must include the system prompt for caching to engage at all — a live demonstration of the silent below-minimum behaviour from Lesson 44.
+## How Prompt Caching Works
 
-Recall the lifetime rules: the first request writes the cache, follow-ups within 5 minutes read it, each read refreshes the 5-minute window free, and a 1-hour lifetime is available at a higher write price for slower reuse cadences.
+When you enable prompt caching, the first request writes content to a cache with a 5-minute default lifetime, and each time the cached content is used, that window refreshes at no extra cost. If you need a longer window, you can opt into a 1-hour cache duration for an additional cost. Follow-up requests read from this cache instead of processing the same content again. This is particularly valuable when you're sending:
 
-## Caching tool schemas
+- Large system prompts (like a 6K token coding assistant prompt)
+- Complex tool schemas (like detailed definitions for several tools)
+- Repeated message content
 
-The breakpoint goes on the **last** tool in the list, which caches the entire tool set (processing order puts tools first, Lesson 44). The careful way to add it is to copy rather than mutate:
+The key insight is that caching only helps if you're repeatedly sending identical content — but in many applications, this happens extremely frequently. In this lesson we'll wire caching into working code, using the two most valuable targets: a set of tool schemas and a large system prompt. Both are identical on every request, both are expensive to reprocess, and together they comfortably clear the 4,096-token minimum prefix for the course's model. Note that in the notebook the tools alone do *not* clear that minimum, which is why the test call must include the system prompt for caching to engage at all — a live demonstration of the silent below-minimum behavior from the previous lesson.
+
+## Setting Up Tool Schema Caching
+
+To cache your tool schemas, you need to add a cache control field to the last tool in your list. Here's the proper way to do it without modifying your original tool definitions:
 
 ```python
 if tools:
@@ -29,11 +35,13 @@ if tools:
     params["tools"] = tools_with_cache
 ```
 
-Why copy? Your application's canonical tool definitions are probably module-level constants reused everywhere. Mutating the last one in place to add `cache_control` has side effects: if you later reorder, subset, or extend the tool list, the breakpoint ends up on whichever tool happened to be last when you mutated it — possibly no longer last, possibly present in a request where you did not intend caching, possibly duplicated. Copying the list and the final dict keeps the annotation local to this request's parameters. It is a small discipline that prevents a class of confusing bugs.
+The breakpoint goes on the **last** tool, which caches the entire tool set, since processing order puts tools first.
 
-## Caching the system prompt
+This approach creates copies of both the tools list and the last tool schema before adding the cache control field. While you could directly modify `tools[-1]["cache_control"]`, the copying approach prevents issues if you later reorder your tools. Your application's canonical tool definitions are probably module-level constants reused everywhere; if you mutate the last one in place, the breakpoint ends up on whichever tool happened to be last when you mutated it — possibly no longer last after a reorder, possibly present in a request where you didn't intend caching, possibly duplicated. Copying keeps the annotation local to this request's parameters. It's a small discipline that prevents a class of confusing bugs.
 
-A system prompt passed as a plain string has nowhere to attach `cache_control`. Convert it to the block form — a list containing one text block carrying the breakpoint:
+## System Prompt Caching
+
+For system prompts, you need to structure them as a text block with cache control:
 
 ```python
 if system:
@@ -46,7 +54,9 @@ if system:
     ]
 ```
 
-Because processing order is tools → system → messages, this breakpoint's cached prefix includes the tools as well. That gives you two breakpoints with nested prefixes: tools alone, and tools-plus-system. The nesting is what makes partial hits possible, as shown below.
+This converts your system prompt from a simple string into a structured format that supports caching. A plain string has nowhere to attach `cache_control`, so the block form is required.
+
+Because processing order is tools → system → messages, this breakpoint's cached prefix includes the tools as well. That gives you two breakpoints with nested prefixes: tools alone, and tools-plus-system. The nesting is what makes partial hits possible, as you'll see below.
 
 Putting both into the `chat` helper:
 
@@ -67,13 +77,15 @@ def chat(messages, system=None, tools=None, **kwargs):
     return client.messages.create(**params)
 ```
 
-## Watching the cache work
+## Understanding Cache Behavior
 
-Run the same call repeatedly and read `response.usage` each time:
+When you run requests with caching enabled, you'll see different usage patterns in the response:
 
-- **First request:** `cache_creation_input_tokens` is large (the tools-plus-system prefix being written), `cache_read_input_tokens` is 0. This request pays the write premium.
-- **Follow-up requests, unchanged:** `cache_read_input_tokens` now shows that same token count being read back, and creation drops to 0. These requests are the cheap, fast ones — the entire point of the exercise.
-- **After changing content:** edit one character in the system prompt and creation tokens reappear: the old entry no longer matches, so a new one is written. The cache is that sensitive — identity is exact, per Lesson 44.
+- **First request:** `cache_creation_input_tokens` shows how many tokens were written — CLD writes to cache. This request pays the write premium, and `cache_read_input_tokens` is 0.
+- **Follow-up requests:** `cache_read_input_tokens` shows the same number of tokens read back — CLD reads from cache, and creation drops to 0. These requests are the cheap, fast ones — the entire point of the exercise.
+- **Changed content:** New cache creation tokens appear. Edit one character in the system prompt and the old entry no longer matches, so a new one is written.
+
+The cache is extremely sensitive — changing even a single character in your tools or system prompt invalidates the entire cache for that component.
 
 A quick diagnostic helper makes this visible in any application:
 
@@ -90,23 +102,31 @@ def report_usage(response):
 
 If `cache_read` stays at 0 across requests that should match, work the checklist: Is the prefix at least the model minimum? Are breakpoints actually present in the serialized request? Is something in the prefix changing between calls — a timestamp, a reordered tool list, a per-user string? Diff the requests byte for byte.
 
-## Partial hits: paying only for what changed
+## Cache Ordering and Breakpoints
 
-Multiple breakpoints pay off when part of the prefix changes. Suppose the tools stay fixed but you revise the system prompt. The tools breakpoint still matches, so that segment reads from cache; the system segment misses and is written fresh. Usage shows both a cache read and a cache creation in the same response — you paid full processing only for the part that actually changed.
+You can set multiple cache breakpoints in a single request. The order matters:
 
-One condition governs this: **each breakpoint's prefix must independently reach the minimum length to be written at all.** In the notebook's setup, the tools alone are under 4,096 tokens, so the tools breakpoint writes nothing by itself; caching engages only at the system-prompt breakpoint, where tools-plus-system clear the minimum. The consequence is that changing the system prompt in that setup yields no partial read — the whole prefix is rewritten. If partial hits matter to your application, ensure each segment you care about is large enough to cache on its own, or accept all-or-nothing behaviour for the combined prefix.
+1. Tools (if provided)
+2. System prompt (if provided)
+3. Messages
 
-The ordering rule cuts the other way too: because tools come first, changing a tool invalidates the system-prompt cache as well, even if the system prompt itself is untouched. Freeze earliest segments hardest.
+If you change your system prompt but keep the same tools, you'll see a partial cache read (for tools) and a cache write (for the new system prompt). Usage shows both a cache read and a cache creation in the same response — you paid full processing only for the part that actually changed. This granular caching means you only pay for processing the parts that actually changed.
 
-## Practical checklist
+One condition governs this: you only get that partial read when the tools alone reach the minimum length, because a cache breakpoint whose content up to that point is under the minimum doesn't write anything. In the notebook's setup, the tools alone are under 4,096 tokens, so the tools breakpoint writes nothing by itself; caching engages only at the system-prompt breakpoint, where tools-plus-system clear the minimum. The consequence is that changing the system prompt in that setup yields no partial read — the whole prefix is rewritten. If partial hits matter to your application, make sure each segment you care about is large enough to cache on its own, or accept all-or-nothing behavior for the combined prefix.
 
-Prompt caching delivers when three conditions hold:
+The ordering rule cuts the other way too: because tools come first, changing a tool invalidates the system-prompt cache as well, even if the system prompt itself is untouched. Freeze your earliest segments hardest.
 
-- **Tool schemas are consistent** across requests — same definitions, same order, generated deterministically.
-- **The system prompt is stable** — no timestamps, user data, or per-request interpolation inside it. Move volatile context into the messages, after the breakpoints.
-- **Requests are frequent and similar** — reuse arrives within the 5-minute window (or you have opted into the 1-hour lifetime), so writes are amortized by many reads.
+## Practical Considerations
 
-When those hold — agent loops, coding assistants, document Q&A, support copilots with fixed instructions — caching is close to free money: same outputs, lower latency, materially lower input cost. When they do not, the usage fields will tell you quickly, which is why instrumenting them is part of the implementation, not an afterthought.
+Prompt caching is most effective when you have:
+
+- Consistent tool schemas across requests — same definitions, same order, generated deterministically
+- Stable system prompts — no timestamps, user data, or per-request interpolation inside them; move volatile context into the messages, after the breakpoints
+- Applications that make multiple requests with similar context — reuse arrives within the 5-minute window (or you've opted into the 1-hour lifetime), so writes are amortized by many reads
+
+Remember that the default cache lasts 5 minutes (refreshed on each use), with a 1-hour option available at additional cost, so it's designed for applications with relatively frequent API usage rather than long-term storage.
+
+When those conditions hold — agent loops, coding assistants, document Q&A, support copilots with fixed instructions — caching is close to free money: same outputs, lower latency, materially lower input cost. When they don't, the usage fields will tell you quickly, which is why instrumenting them is part of the implementation, not an afterthought.
 
 ## Key takeaways
 

@@ -11,67 +11,74 @@
 - Define cosine similarity and cosine distance, their ranges, and how to read their values.
 - Trace a worked two-chunk example with concrete numbers from question to final prompt.
 
-## The pipeline at a glance
+Now that we've covered the basics of RAG, text chunking, and embeddings, let's walk through the complete RAG pipeline step by step. This example will show you exactly how all these pieces work together to retrieve relevant information and generate responses.
 
-The previous three lessons introduced the ingredients separately: why retrieval (Lesson 32), how to chunk (Lesson 33), and what embeddings are (Lesson 34). This lesson assembles them into one flow. The single most important structural idea is that the pipeline has two phases with very different timing:
+The single most important structural idea to keep in mind as you go: the pipeline has two phases with very different timing. Preprocessing happens once, before any user shows up. Query time happens per question, with a user waiting on it. Everything expensive and bulk belongs in the first phase; everything in the second has to be fast.
 
-- **Preprocessing** happens once, before any user shows up: chunk the documents, embed the chunks, store the embeddings.
-- **Query time** happens per question: embed the question, find the closest stored embeddings, build a prompt from the winning chunks, and let CLD answer.
+## Step 1: Chunk Your Source Text
 
-Everything expensive and bulk belongs in phase one; everything in phase two must be fast, because a user is waiting on it.
+First, we take our source document and break it into manageable chunks. For this example, we'll use two simple text sections:
 
-## A two-chunk example
+- Section 1: Medical Research — a section about significant strides in understanding XDR-47, a "bug" the researchers have not seen before.
+- Section 2: Software Engineering — a section about the division dedicating significant effort to studying various infection vectors in its distributed systems.
 
-To make the arithmetic visible, the lesson uses a tiny corpus of two chunks from a company report, deliberately written to be confusable:
+Notice that each section borrows the other field's vocabulary. That deliberate confusability is exactly the situation where keyword search misleads you and semantic search earns its place. In a real system you'd have hundreds or thousands of chunks — here, one chunk per section is enough to see the mechanics.
 
-- A **medical research** chunk about progress understanding a pathogen nicknamed a "bug."
-- A **software engineering** chunk about studying "infection vectors" in distributed systems.
+## Step 2: Generate Embeddings
 
-Each chunk borrows the other field's vocabulary, which is exactly the situation where keyword search misleads and semantic search earns its place.
+Next, we convert each text chunk into numerical embeddings using an embedding model. To make this easier to understand, let's imagine we have a perfect embedding model that always returns exactly two numbers, and we know what each number represents.
 
-### Step 1: Chunk the source text
+In our imaginary model:
 
-The report is split into chunks — here, one chunk per section, following the structure-based approach. In a real system there would be hundreds or thousands of chunks; two is enough to see the mechanics.
+- The first number represents how much the text talks about the medical field
+- The second number represents how much the text talks about software engineering
 
-### Step 2: Generate embeddings
+For the medical research section, we might get `[0.97, 0.34]` — very medical-focused, but with some software elements due to the word "bug." For the software engineering section, we get `[0.30, 0.97]` — heavily software-focused, but with medical undertones from "infection vectors."
 
-Each chunk goes through the embedding model. Real models output hundreds of numbers whose individual meanings are unknown (Lesson 34), so for teaching purposes imagine a perfect toy model that outputs exactly two numbers with known meanings: how medical the text is, and how software-engineering the text is.
+That cross-contamination is realistic. Real models output hundreds of numbers whose individual meanings you don't know, but just like our toy model, they reflect all the signals in the text, weighted, rather than forcing the text into a single category.
 
-Under that toy model, the medical chunk might embed as `[0.97, 0.34]` — strongly medical, with a small software component contributed by the word "bug." The software chunk might embed as `[0.30, 0.97]` — strongly software, with a medical tint from "infection vectors." The cross-contamination is realistic: embeddings reflect all the signals in the text, weighted, rather than forcing a single category.
+## Normalization
 
-### Normalization
+The embedding API typically performs a normalization step that scales each vector to have a magnitude of 1.0. You don't need to worry about the math here — it's handled automatically. This gives us normalized vectors like `[0.944, 0.331]` and `[0.295, 0.955]`.
 
-Embedding APIs typically **normalize** each vector: rescale it so its overall magnitude (length) is exactly 1.0, without changing its direction. The toy vectors become approximately `[0.944, 0.331]` for medical and `[0.295, 0.955]` for software. You do not need to do this math yourself — the API or your vector store handles it — but it is worth knowing why: once every vector has length 1, comparing two vectors reduces to comparing their directions, which is precisely the "same topic?" question. Plotted, normalized two-dimensional embeddings all sit on a unit circle, and similarity becomes closeness on that circle. In production the vectors have hundreds of dimensions and sit on a unit hypersphere, but the geometry is the same idea.
+We can visualize these embeddings on a unit circle, where each point represents one of our text chunks. Normalizing doesn't change a vector's direction, only its length — and once every vector has length 1, comparing two vectors reduces to comparing their directions, which is precisely the "same topic?" question you're asking. In production your vectors have hundreds of dimensions and sit on a unit hypersphere, but the geometry is the same idea.
 
-### Step 3: Store in a vector database
+## Step 3: Store in Vector Database
 
-The chunk embeddings — together with the chunk text they came from — are stored in a **vector database**: a store specialized for holding long lists of numbers and finding the nearest ones to a query vector quickly. At small scale you could keep vectors in a list and compare against all of them; at large scale, specialized indexing is what makes nearest-neighbour search fast enough for interactive use.
+We store these embeddings in a vector database — a specialized database optimized for storing, comparing, and searching through long lists of numbers like our embeddings. You store each chunk's text together with its embedding, so when a vector wins the search, you can get the actual words back.
 
-Preprocessing ends here. The system now waits, possibly for days, until a question arrives. Note what this implies operationally: if the source documents change, preprocessing must run again for the changed material, or answers will be grounded in stale chunks.
+At small scale you could keep your vectors in a list and compare against all of them. At large scale, specialized indexing is what makes nearest-neighbor search fast enough for interactive use.
 
-### Step 4: Embed the user's query
+At this point, we pause. All the work so far has been preprocessing that happens ahead of time. Now we wait for a user to submit a query — possibly for days. Note what that implies operationally: if your source documents change, you have to run preprocessing again for the changed material, or your answers will be grounded in stale chunks.
 
-A user asks what the software engineering department did this year. The question goes through the **same** embedding model used for the chunks — this is non-negotiable, since vectors from different models are not comparable. In toy terms the query might embed as `[0.1, 0.89]`: a little medical flavour from the general company context, mostly software. Normalized: about `[0.112, 0.993]`.
+## Step 4: Process User Query
 
-### Step 5: Find the most similar embeddings
+When a user asks a question like "I'm curious about the company. In particular, what did the software engineering dept do this year?", we run their query through the same embedding model.
 
-The query vector goes to the vector database, which ranks stored chunks by similarity and returns the closest ones. Here the software chunk wins easily: its direction nearly overlaps the query's, while the medical chunk points somewhere quite different.
+That "same model" part is non-negotiable: vectors from different models aren't comparable, so your query has to be embedded the same way your chunks were.
 
-### Cosine similarity and cosine distance
+This query gets embedded as something like `[0.1, 0.89]` — low medical score, high software engineering score. After normalization, we get `[0.112, 0.993]`.
 
-The standard similarity measure is **cosine similarity**: the cosine of the angle between two vectors. Because it depends only on direction, it is unaffected by vector length — which is why normalization and cosine similarity pair naturally.
+## Step 5: Find Similar Embeddings
 
-Reading the values:
+We send the user's query embedding to our vector database and ask it to find the most similar stored embeddings.
 
-- **1** means the vectors point in exactly the same direction — maximum similarity.
-- **0** means they are perpendicular — no relationship.
-- **−1** means opposite directions — maximum dissimilarity.
+The database returns the software engineering section because it's the closest match to what the user asked about. Its direction nearly overlaps the query's, while the medical chunk points somewhere quite different.
 
-In the example, query-to-software similarity is about **0.983** (nearly identical direction), while query-to-medical is about **0.398** (clearly a different topic). The gap between those numbers is the retrieval decision, made quantitative.
+## How Similarity Works: Cosine Similarity
 
-Vector database documentation often speaks instead of **cosine distance**, defined as `1 − cosine similarity`. The scale flips: distance near **0** means very similar, and larger distances mean less similar (up to 2 for opposite vectors). The two measures carry identical information; just check which one your tools report before interpreting a threshold, because confusing them inverts your ranking logic.
+The vector database uses cosine similarity to determine which embeddings are most similar. This measures the cosine of the angle between two vectors. Because it depends only on direction, it's unaffected by vector length — which is why normalization and cosine similarity pair so naturally.
 
-In code, computing cosine similarity for normalized vectors is a dot product:
+Key points about cosine similarity:
+
+- Results range from -1 to 1
+- Values close to 1 mean high similarity — the vectors point in nearly the same direction
+- Values close to -1 mean very different — opposite directions
+- 0 means perpendicular (no relationship)
+
+In our example, the cosine similarity between the user query and the software engineering chunk is 0.983 — very high similarity. The similarity with the medical research chunk is only 0.398 — much lower. The gap between those two numbers is the retrieval decision, made quantitative.
+
+In code, computing cosine similarity is a dot product divided by the vector lengths (which are 1.0 for normalized vectors):
 
 ```python
 import math
@@ -89,34 +96,49 @@ print(cosine_similarity(query, software))  # ~0.98
 print(cosine_similarity(query, medical))   # ~0.40
 ```
 
-A real system retrieves the top *k* chunks (often 3–10) rather than only the single best, trading prompt size against the chance that the needed information is spread across several chunks.
+In a real system you usually retrieve the top *k* chunks (often 3–10) rather than only the single best, trading prompt size against the chance that the information you need is spread across several chunks.
 
-### Step 6: Build the final prompt
+## Cosine Distance
 
-Finally, the retrieved chunk text and the user's question are combined into a prompt, with XML tags separating instruction, question, and source material:
+You'll often see "cosine distance" in vector database documentation. This is simply calculated as `(1 - cosine similarity)`. With cosine distance:
+
+- Values close to 0 mean high similarity
+- Larger values mean less similarity (up to 2 for opposite vectors)
+
+This adjustment makes the numbers easier to interpret in many contexts. The two measures carry identical information, so just check which one your tools report before you interpret a threshold — if you confuse them, you invert your ranking logic.
+
+## Step 6: Create the Final Prompt
+
+Finally, we take the user's question and the most relevant text chunk we found, combine them into a prompt, and send it to CLD for a response.
+
+The prompt might look like:
 
 ```text
-Answer the user's question about the report.
+Answer the user's question about the financial document.
 
-<question>
-{user_question}
-</question>
+<user_question>
+How many bugs did engineers fix this year?
+</user_question>
 
 <report>
-{retrieved_chunks}
+## Section 2: Software Engineering
+
+[the retrieved software engineering chunk text goes here]
 </report>
 ```
 
-CLD then generates the answer grounded in the retrieved material. Note the division of labour: retrieval decided *what CLD sees*; CLD decides *what to say about it*. When a RAG system answers badly, the first diagnostic question is always which half failed — was the right chunk retrieved and misread, or was the wrong chunk retrieved in the first place? The similarity scores from Step 5 are your evidence for the second case.
+Note the division of labor: retrieval decided *what CLD sees*; CLD decides *what to say about it*. When your RAG system answers badly, your first diagnostic question is always which half failed — was the right chunk retrieved and misread, or was the wrong chunk retrieved in the first place? The similarity scores from Step 5 are your evidence for the second case.
+
+And that's the complete RAG pipeline! The system successfully retrieved the most relevant information based on semantic similarity and provided it as context for generating an accurate response.
 
 ## Key takeaways
 
 - RAG has two phases: preprocessing (chunk → embed → store, once) and query time (embed query → search → prompt, per question).
-- Embeddings are normalized to unit length so comparison is purely about direction.
+- Embeddings are normalized to unit length so your comparison is purely about direction.
 - A vector database stores chunk text with its embedding and finds nearest vectors efficiently at scale.
-- The query must be embedded with the same model as the chunks.
-- Cosine similarity runs from −1 (opposite) through 0 (unrelated) to 1 (same direction); cosine distance is `1 − similarity`, so near 0 means similar.
-- The final prompt combines question and retrieved chunks in tagged sections; retrieval quality caps answer quality.
+- You must embed the query with the same model you used for the chunks.
+- Cosine similarity runs from -1 (opposite) through 0 (unrelated) to 1 (same direction); cosine distance is `1 - similarity`, so near 0 means similar.
+- Your final prompt combines the question and retrieved chunks in tagged sections; retrieval quality caps answer quality.
 
 ---
 

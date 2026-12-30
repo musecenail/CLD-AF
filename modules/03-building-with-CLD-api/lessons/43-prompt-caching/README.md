@@ -10,53 +10,65 @@
 - State the benefits — speed and cost — and the limits: cache lifetime, and the need for repeated content.
 - Recognise the workloads caching suits: repeated questions over the same document, iterative refinement, stable system prompts and tool definitions.
 
-## The hidden work in every request
+Prompt caching is a feature that speeds up CLD's responses and reduces the cost of text generation by reusing computational work from previous requests. Instead of throwing away all the processing work after each request, CLD can save and reuse it when you send similar content again.
 
-When you send CLD a message, generation is only the last step. First, the input must be processed: the prompt is tokenized into pieces, each token is embedded into the model's internal representation, and context is built up as the model works out how every part of the input relates to every other part. For a long prompt — a big document, a detailed system prompt, a long conversation history — this preprocessing is substantial computation, and it happens before a single output token appears. It is also what you are paying for on the input side of the bill.
+## How CLD Normally Processes Requests
 
-By default, all of that work is thrown away when the response completes. The next request starts from zero — even if it contains nearly the same content.
+To understand prompt caching, let's first look at what happens during a typical request without caching enabled.
 
-## The waste, concretely
+When you send a message to CLD, it doesn't immediately start generating a response. Instead, CLD does a tremendous amount of preprocessing work on your input:
 
-Consider an iterative workflow: you send a long text and ask for a summary; then you follow up asking for a version with more focus on one aspect. The follow-up request, being a conversation, contains the original long text again, plus the first summary, plus your new instruction. CLD must re-tokenize, re-embed, and re-contextualize that entire long text — work it did moments earlier and discarded.
+- Tokenizes the prompt into smaller pieces
+- Creates embeddings for each token
+- Adds context based on surrounding text — the model works out how every part of the input relates to every other part
+- Only then generates the actual output text
+
+For a long prompt — a big document, a detailed system prompt, a long conversation history — this preprocessing is substantial computation, and it happens before a single output token appears. It's also what you're paying for on the input side of the bill.
+
+After sending you the response, CLD throws away all this computational work — the tokenization, embeddings, and context analysis all get discarded. The next request starts from zero, even if it contains nearly the same content.
+
+## The Problem with Discarding Work
+
+This becomes inefficient when you make follow-up requests that include the same content. For example, in a conversation where you're asking CLD to refine a summary of the same long text: your follow-up request, being a conversation, contains the original long text again, plus the first summary, plus your new instruction asking for more focus.
+
+CLD has to repeat all the same preprocessing work on content it just analyzed moments ago. As CLD might think to itself: "I just processed that message and threw away all the work I did — I could have reused it!"
 
 This pattern is everywhere in real applications:
 
-- A chat session where every turn resends the growing history.
-- Document Q&A where many questions are asked about the same large PDF (Lesson 41).
-- An agent loop resending the same system prompt and tool definitions on every step.
-- Batch jobs applying the same long instruction template to many inputs.
+- A chat session where every turn resends the growing history
+- Document Q&A where many questions are asked about the same large PDF
+- An agent loop resending the same system prompt and tool definitions on every step
+- Batch jobs applying the same long instruction template to many inputs
 
 In each case, a large, stable prefix of the prompt is reprocessed at full price, at full latency, over and over.
 
-## How prompt caching fixes it
+## How Prompt Caching Solves This
 
-**Prompt caching** keeps the preprocessing results instead of discarding them. On the first request containing some content, CLD does the usual work and stores the result in a cache, keyed by that content. When a later request includes the same content, CLD looks it up and reuses the stored computation rather than redoing it. Think of the cache as a table that says: "seen this exact material before — here is the work already done on it."
+Prompt caching changes this workflow by saving the preprocessing work instead of discarding it.
 
-The economics follow the mechanics:
+When you make an initial request, CLD performs all the usual preprocessing but stores the results in a cache instead of throwing them away. The cache acts like a lookup table that says "If I ever see this message again, I'll reuse this work I already did."
 
-- **Faster responses.** Reused preprocessing is skipped work, so time-to-first-token drops, noticeably for long cached prefixes.
-- **Lower cost.** Cached input tokens are billed at a steep discount compared with fresh input tokens. Writing content into the cache costs slightly more than a normal input token; reading it back costs far less. The trade pays off as soon as content is reused.
-- **Mostly automatic.** Once you mark what to cache (the mechanics are Lesson 44), the first request writes and subsequent matching requests read, without further bookkeeping in your code.
+When a later request includes the same content, CLD looks it up and reuses the stored computation rather than redoing it. Once you mark what to cache — the mechanics are the next lesson — the first request writes to the cache and subsequent matching requests read from it, without further bookkeeping in your code.
 
-## Limits you must design around
+## Key Benefits and Limitations
 
-Caching is not a general discount; it has sharp edges:
+Prompt caching offers several advantages:
 
-- **Short lifetime.** By default, cached content lives for **5 minutes**. Each reuse refreshes that timer at no extra cost, so a steady stream of requests keeps an entry alive indefinitely — but a pause longer than the lifetime means the next request pays a fresh cache write. You can optionally extend the lifetime to **1 hour**, at a higher cache-write price; that suits content reused on a slower cadence.
-- **Only repeated content benefits.** If every request is unique, caching adds write overhead and returns nothing. The win is proportional to how much of your prompt is stable across requests.
-- **Frequency matters.** The ideal case is the same large prefix appearing in request after request — high-frequency reuse amortizes the write cost almost immediately. Occasional reuse within the lifetime window still helps; reuse after expiry does not.
+- **Faster responses:** Requests using cached content execute more quickly. Reused preprocessing is skipped work, so time-to-first-token drops, noticeably for long cached prefixes.
+- **Lower costs:** You pay less for the cached portions of your requests. Cached input tokens are billed at a steep discount compared with fresh input tokens. Writing content into the cache costs slightly more than a normal input token; reading it back costs far less. The trade pays off as soon as content is reused.
+- **Automatic optimization:** The initial request writes to the cache, follow-up requests read from it.
 
-These limits shape how you structure prompts: stable material (system prompt, tool definitions, reference documents, conversation history) should come first and change rarely, while the volatile part (the latest user question) goes last. That ordering discipline is the subject of the next lesson.
+However, there are important limitations to keep in mind:
 
-## Where caching shines
+- **Cache duration:** By default, cached content lives for 5 minutes, and each reuse refreshes that timer at no extra cost — so a steady stream of requests keeps an entry alive indefinitely, but a pause longer than the lifetime means the next request pays a fresh cache write. You can optionally extend the lifetime to 1 hour, which carries a higher cache-write price; that suits content reused on a slower cadence.
+- **Limited use cases:** Only beneficial when you're repeatedly sending the same content. If every request is unique, caching adds write overhead and returns nothing. The win is proportional to how much of your prompt is stable across requests.
+- **High frequency requirement:** Most effective when the same content appears extremely frequently in your requests. High-frequency reuse amortizes the write cost almost immediately; occasional reuse within the lifetime window still helps, but reuse after expiry does not.
 
-- **Document analysis:** many questions about the same large document. The document is processed once; each question rides on the cache. Combined with citations (Lesson 42), this is the standard shape of a document-Q&A product.
-- **Iterative editing and refinement:** the base content stays constant while instructions evolve turn by turn.
-- **Long system prompts and tool sets:** agents and assistants whose instructions and tool schemas are identical on every call — often thousands of tokens that would otherwise be repaid constantly.
-- **Multi-turn conversation:** history grows by appends, so each turn's prefix matches the previous turn's request almost exactly.
+These limits shape how you structure prompts: stable material — system prompt, tool definitions, reference documents, conversation history — should come first and change rarely, while the volatile part, like the latest user question, goes last. That ordering discipline is the subject of the next lesson.
 
-The pattern to remember: caching converts repeated identical input from a per-request cost into a one-time cost with cheap reads, provided the repeats arrive within the cache lifetime. The next two lessons cover the rules that determine what gets cached and how to verify it is working.
+Prompt caching works best for scenarios like document analysis workflows, where you're asking multiple questions about the same large document, or iterative editing tasks where the base content remains constant while you refine specific aspects. Add long system prompts and tool sets — agents whose instructions and tool schemas are identical on every call — and multi-turn conversation, where history grows by appends so each turn's prefix matches the previous turn's request almost exactly.
+
+The pattern to remember: caching converts repeated identical input from a per-request cost into a one-time cost with cheap reads, provided the repeats arrive within the cache lifetime. The next two lessons cover the rules that determine what gets cached and how to verify it's working.
 
 ## Key takeaways
 

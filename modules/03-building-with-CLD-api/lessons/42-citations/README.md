@@ -2,7 +2,7 @@
 
 > **Source:** [Citations on CLD Academy](https://academy.CLD.com/courses/building-with-the-CLD-api/citations) — Building with the CLD API, Section 6.
 > These are original study notes written to mirror the lesson's coverage; they are not Anthropic's lesson text.
-> Notebook-based lesson (`002_citations_complete.ipynb` plus `earth.pdf`, CC BY-SA 4.0); needs the older Anthropic Python SDK (`anthropic<1`).
+> Notebook-based lesson: download `notebooks.zip` and `earth.zip` from the Downloads section at the end of the lesson, unzip them, and put `002_citations_complete.ipynb` and `earth.pdf` in the same folder as your `.env` file. The PDF is an excerpt from the Wikipedia article "Earth," by Wikipedia contributors, shared under CC BY-SA 4.0. The notebook needs an older version of the Anthropic Python SDK — run `%pip install "anthropic<1" python-dotenv` in a new cell, then restart the notebook's kernel.
 
 ## Objectives
 
@@ -12,15 +12,19 @@
 - Use citations with plain-text sources as well as PDFs.
 - Sketch how a UI renders citation markers with hoverable source excerpts.
 
-## The trust problem
+When CLD answers questions based on documents you provide, users might assume it's just drawing from its training data. But what if CLD could show exactly where it found specific information? That's where citations come in — a powerful feature that lets CLD reference specific parts of your source documents and show users exactly where each piece of information comes from.
 
-When CLD answers from a document you supplied, the user cannot tell. The reply looks identical whether it came from your authoritative source or from the model's general training knowledge — and users who cannot tell will reasonably assume the latter, with all the scepticism that deserves. Ask how Earth's atmosphere formed, get a fluent paragraph, and there is no way to check which claims came from the document, or whether the document was used at all.
+## Why Citations Matter
 
-**Citations** close that gap. With citations enabled, CLD attaches structured references to its claims, each pointing at the exact passage in your source material that supports the statement. The answer becomes auditable: every fact can be traced back to a page, and the user can verify it, read around it, or follow it into the source. For applications built on authoritative documents — legal, medical, financial, internal policy — this traceability is often the difference between a demo and something an organization will actually deploy.
+Imagine asking CLD about how Earth's atmosphere formed and getting a detailed answer. Without citations, users have no way to verify the information or understand that CLD is actually referencing a specific document you provided. Citations solve this transparency problem by creating a clear trail from CLD's response back to your source material.
 
-## Enabling citations
+The reply looks identical whether it came from your authoritative source or from the model's general training knowledge — and users who can't tell will reasonably assume the latter, with all the skepticism that deserves. With citations enabled, CLD attaches structured references to its claims, each pointing at the exact passage in your source material that supports the statement. The answer becomes auditable: every fact can be traced back to a page, and the user can verify it, read around it, or follow it into the source.
 
-Two fields added to the document block from Lesson 41 switch the feature on: a human-readable `title`, and `citations: {"enabled": True}`:
+For applications built on authoritative documents — legal, medical, financial, internal policy — this traceability is often the difference between a demo and something an organization will actually deploy.
+
+## Enabling Citations
+
+To enable citations, you need to modify your document message structure. Add two new fields to your document block:
 
 ```python
 import base64
@@ -49,18 +53,23 @@ add_user_message(messages, [
 response = chat(messages)
 ```
 
-The title is not decoration: it is returned with each citation as the document's name, so give documents titles your users will recognize. With multiple documents in one message, enable citations on each one you want referenced, and title each distinctly.
+The `title` field gives your document a readable name, while `citations: {"enabled": True}` tells CLD to track where it finds information.
 
-## Reading the response
+The title isn't decoration: it's returned with each citation as the document's name, so give your documents titles your users will recognize. With multiple documents in one message, enable citations on each one you want referenced, and title each distinctly.
 
-The response is no longer a single text block. CLD returns a sequence of text blocks, where blocks that make sourced claims carry a `citations` list. Each citation contains:
+## Understanding Citation Structure
 
-- **`cited_text`** — the exact passage from your document supporting the claim. This is quoted source text, so your UI can show it verbatim.
-- **`document_index`** — which document in the request is being referenced (0-based, in the order documents were supplied). Essential when several documents are in play.
-- **`document_title`** — the title you assigned that document.
-- **`start_page_number` / `end_page_number`** — for PDFs, the page range where the cited passage sits. A citation can span a page break, hence start and end.
+When citations are enabled, CLD's response becomes more complex. Instead of simple text, you get structured data that includes citation information for each claim. CLD returns a sequence of text blocks, and blocks that make sourced claims carry a `citations` list.
 
-Rendering code walks the blocks, prints or displays each text segment, and collects its citations:
+Each citation contains several key pieces of information:
+
+- **cited_text** — The exact text from your document that supports CLD's statement. This is quoted source text, so your UI can show it verbatim.
+- **document_index** — Which document CLD is referencing (useful when you provide multiple documents). It's 0-based, in the order you supplied the documents.
+- **document_title** — The title you assigned to the document.
+- **start_page_number** — Where the cited text begins.
+- **end_page_number** — Where the cited text ends. A citation can span a page break, hence start and end.
+
+Your rendering code walks the blocks, displays each text segment, and collects its citations:
 
 ```python
 for block in response.content:
@@ -75,11 +84,23 @@ for block in response.content:
         )
 ```
 
-Note the granularity: citations attach to spans of CLD's answer, not merely to the answer as a whole, so different sentences can cite different passages — and sentences that are connective tissue rather than sourced claims may carry no citation at all. That is correct behaviour, and your UI should present it as such rather than treating uncited text as an error.
+Note the granularity: citations attach to spans of CLD's answer, not merely to the answer as a whole, so different sentences can cite different passages — and sentences that are connective tissue rather than sourced claims may carry no citation at all. That's correct behavior, and your UI should present it as such rather than treating uncited text as an error.
 
-## Citations with plain text
+## Building User Interfaces with Citations
 
-PDFs are not required. Any text you supply as a document can be cited: use a `text` source with media type `text/plain` and the content inline:
+The real power of citations comes from building user interfaces that make this information accessible. You can create interactive elements where users can hover over citation markers to see exactly where information came from.
+
+The standard pattern is numbered markers after cited claims — small superscript-style indicators in the answer text — where hovering or clicking a marker reveals the cited passage, the document title, and the page. This creates a transparent experience where users can:
+
+- See that CLD's answers are grounded in actual source material
+- Verify the information by checking the original document
+- Understand the context around each cited piece of information — and jump to the page to read around the passage when a fact raises follow-up questions
+
+A few design details matter. Deduplicate markers when consecutive claims cite the same passage. Keep the cited excerpt short enough to scan — it's already an excerpt, so don't truncate it mid-sentence in a confusing place. And make markers keyboard- and touch-accessible, not hover-only. On the backend, store citations alongside the answer if you log responses — they're your audit trail for why the system said what it said.
+
+## Citations with Plain Text
+
+Citations aren't limited to PDF documents. You can also use them with plain text sources. When working with text, modify your document structure like this:
 
 ```python
 {
@@ -94,23 +115,22 @@ PDFs are not required. Any text you supply as a document can be cited: use a `te
 }
 ```
 
-The citation shape adapts to the source: instead of page numbers, you receive **character positions** (`start_char_index` / `end_char_index`) pinpointing the cited span within the text you sent. This makes citations available to RAG pipelines as well — retrieved chunks can be passed as citable text documents, so answers cite the chunk they came from. (Custom content blocks with your own chunking are also supported; check the docs for the current shapes.) The general principle: whatever unit of source material you hand CLD as a document, citations can point back into it.
+With plain text sources, instead of page numbers, you'll get character positions (`start_char_index` / `end_char_index`) that pinpoint exactly where in the text CLD found each piece of information.
 
-## Building the interface
+This makes citations available to RAG pipelines as well — you can pass retrieved chunks as citable text documents, so answers cite the chunk they came from. (Custom content blocks with your own chunking are also supported; check the docs for the current shapes.) The general principle: whatever unit of source material you hand CLD as a document, citations can point back into it.
 
-The feature's value is realized in the UI. The standard pattern is numbered markers after cited claims — small superscript-style indicators in the answer text — where hovering or clicking a marker reveals the cited passage, the document title, and the page. Users can then:
+## When to Use Citations
 
-- **Verify** a claim against the exact source wording in one glance.
-- **See grounding** — that the answer came from the provided material, not from thin air.
-- **Explore context** — jump to the page and read around the passage when a fact raises follow-up questions.
+Citations are particularly valuable when:
 
-Design details that matter: deduplicate markers when consecutive claims cite the same passage, keep the cited excerpt short enough to scan (it is already an excerpt; do not truncate mid-sentence in a confusing place), and make markers keyboard- and touch-accessible, not hover-only. On the backend, store citations alongside the answer if you log responses — they are your audit trail for why the system said what it said.
+- Users need to verify information for accuracy
+- You're working with authoritative documents that users should be able to reference
+- Transparency about information sources is critical for your application
+- Users might want to explore the broader context around specific facts
 
-## When citations earn their place
+That covers most document-QA, research-assistant, and compliance-adjacent applications. For purely generative tasks with no source document, there's nothing to cite and the feature simply doesn't apply.
 
-Enable citations when users need to verify accuracy, when the source documents are authoritative and meant to be referenced, when transparency about provenance is a product requirement, or when users will want to dig into surrounding context. That covers most document-QA, research-assistant, and compliance-adjacent applications. For purely generative tasks with no source document, there is nothing to cite and the feature simply does not apply.
-
-The shift citations create is worth naming: CLD stops being a black box that emits answers and becomes a research assistant that shows its work. In domains where trust is the bottleneck to adoption, that showing is the product.
+By implementing citations, you transform CLD from a "black box" that provides answers into a transparent research assistant that shows its work. This builds user trust and enables them to dive deeper into your source materials when needed. In domains where trust is the bottleneck to adoption, that showing is the product.
 
 ## Key takeaways
 

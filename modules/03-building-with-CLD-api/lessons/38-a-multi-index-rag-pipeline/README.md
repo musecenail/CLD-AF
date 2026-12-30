@@ -1,8 +1,8 @@
 # A Multi-Index RAG Pipeline
 
-> **Source:** [A multi-index RAG pipeline on CLD Academy](https://academy.CLD.com/courses/building-with-the-CLD-api/a-multi-index-rag-pipeline) — Building with the CLD API, Section 5.
+> **Source:** [A Multi-Index RAG pipeline on CLD Academy](https://academy.CLD.com/courses/building-with-the-CLD-api/a-multi-index-rag-pipeline) — Building with the CLD API, Section 5.
 > These are original study notes written to mirror the lesson's coverage; they are not Anthropic's lesson text.
-> Notebook-based lesson (`005_hybrid.ipynb` plus the sample `report.md`), reusing the VoyageAl setup; results may differ with a newer embedding model, and the VoyageAl library needs Python 3.14 or earlier. Try `retriever.search("what happened with INC-2023-Q4-011?", 3)` in the notebook's last cell.
+> Notebook-based lesson: download `notebooks.zip` and `report.zip` from the Downloads section at the end of the lesson, unzip them, and put `005_hybrid.ipynb` and `report.md` in the same folder as your `.env` file. The notebook needs the VoyageAl library and API key from the Text embeddings lesson. Your search results can differ from the ones shown here, because the notebook uses a newer embedding model. Use Python 3.14 or earlier, because the VoyageAl library doesn't support Python 3.15 yet. To try this lesson's search, run `retriever.search("what happened with INC-2023-Q4-011?", 3)` in the notebook's last cell.
 
 ## Objectives
 
@@ -12,40 +12,48 @@
 - Implement the Retriever: fan documents out to all indexes, fan queries out, fuse ranks.
 - Describe why the shared index interface makes the architecture extensible.
 
-## Two indexes, one interface
+We've built separate implementations for semantic search (using vector embeddings) and lexical search (using BM25). Now it's time to combine them into a unified search pipeline that leverages the strengths of both approaches.
 
-You now have two search implementations over the same chunks: the vector index (Lesson 36) and the BM25 index (Lesson 37). Deliberately, they expose nearly identical APIs — `add_document()` to index a chunk and `search()` to query — even though what happens inside is completely different. That consistency is the architectural key to this lesson: a coordinator class, the **Retriever**, can wrap any number of such indexes, forward each document to all of them at index time, forward each query to all of them at search time, and merge what comes back. The rest of the application talks to the Retriever and never needs to know how many indexes sit behind it.
+## The Multi-Index Architecture
 
-## The merging problem
+Both our VectorIndex and BM25Index classes share nearly identical APIs — they both have `add_document()` and `search()` methods. This consistency makes it straightforward to wrap them together in a new class called Retriever.
 
-Merging is not concatenation, and it is not averaging scores. The two indexes report incommensurable numbers: cosine distance (lower is better, roughly 0–2) versus BM25 score (higher is better, unbounded, corpus-dependent). A BM25 score of 0.78 and a cosine distance of 0.23 cannot be added, compared, or thresholded against each other in any meaningful way. Normalizing each score range into 0–1 is possible but fragile — the distributions differ, and one index's confident top hit can be flattened by another's spread.
+The Retriever acts as a coordinator that forwards user queries to both indexes, collects their results, and merges them using a technique called reciprocal rank fusion. At index time it forwards each document to every index; at search time it forwards the query to every index and merges what comes back. The rest of your application talks to the Retriever and never needs to know how many indexes sit behind it.
+
+## Understanding Reciprocal Rank Fusion
+
+Merging results from different search methods isn't as simple as just concatenating lists. Each method uses different scoring systems, so we need a way to normalize and combine their rankings fairly.
+
+Think about what the two indexes actually report. Your vector index returns cosine distances — lower is better, roughly 0 to 2. Your BM25 index returns scores where higher is better, unbounded and corpus-dependent. A BM25 score of 0.78 and a cosine distance of 0.23 can't be added, compared, or thresholded against each other in any meaningful way. Normalizing each score range into 0–1 is possible but fragile — the distributions differ, and one index's confident top hit can be flattened by another's spread.
 
 The robust observation is that while *scores* are incomparable, *ranks* are not. Rank 1 means "this index's best guess" in both systems. Fusion methods that operate on ranks sidestep score calibration entirely.
 
-## Reciprocal rank fusion
+Here's how reciprocal rank fusion works with an example. Let's say we search for information about "INC-2023-Q4-011" and get these results:
 
-**Reciprocal rank fusion (RRF)** scores each document by summing, over every index that returned it, the reciprocal of its rank (plus a smoothing constant):
+- VectorIndex returns: Section 2 (rank 1), Section 7 (rank 2), Section 6 (rank 3)
+- BM25Index returns: Section 6 (rank 1), Section 2 (rank 2), Section 7 (rank 3)
+
+We combine these into a single table showing each text chunk's rank from both indexes, then apply the RRF formula:
 
 ```text
-RRF_score(d) = Σ over indexes i of  1 / (k + rank_i(d))
+RRF_score(d) = Σ(1 / (k + rank_i(d)))
 ```
 
-The constant `k` is conventionally 60; larger values flatten the difference between adjacent ranks, smaller values make top ranks dominate. The lesson uses `k = 1` in its worked example so the arithmetic is easy to see.
+Where k is a constant (often 60, but we'll use 1 for clearer results) and rank_i(d) is the rank of document d in the i-th ranking. Larger values of k flatten the difference between adjacent ranks; smaller values make top ranks dominate.
 
-Worked example — searching for the incident ID, suppose:
+For our example:
 
-- Vector index returns: Section 2 (rank 1), Section 7 (rank 2), Section 6 (rank 3)
-- BM25 index returns: Section 6 (rank 1), Section 2 (rank 2), Section 7 (rank 3)
+- Section 2: 1.0/(1+1) + 1.0/(1+2) = 0.833
+- Section 7: 1.0/(1+2) + 1.0/(1+3) = 0.583
+- Section 6: 1.0/(1+3) + 1.0/(1+1) = 0.75
 
-With `k = 1`:
+The final ranking becomes: Section 2 (0.833), Section 6 (0.75), Section 7 (0.583). This makes intuitive sense — Section 2 performed well in both indexes, so it rises to the top. It was ranked near the top by *both* methods: semantically central and containing the exact term.
 
-- Section 2: 1/(1+1) + 1/(1+2) = 0.500 + 0.333 = **0.833**
-- Section 6: 1/(1+3) + 1/(1+1) = 0.250 + 0.500 = **0.750**
-- Section 7: 1/(1+2) + 1/(1+3) = 0.333 + 0.250 = **0.583**
+Notice what happens to a document found by only one index: it still gets credit for that appearance, it just lacks the second contribution — exactly the right penalty for one-sided relevance. RRF also degrades gracefully: an index returning junk dilutes, but rarely destroys, a consensus formed by the others.
 
-Final order: Section 2, Section 6, Section 7. The intuition is sound: Section 2 was ranked near the top by *both* methods — semantically central and containing the exact term — so it wins. A document found by only one index still gets credit for that appearance; it simply lacks the second contribution, which is exactly the right penalty for one-sided relevance. RRF also degrades gracefully: an index returning junk dilutes, but rarely destroys, a consensus formed by the others.
+## Implementation Details
 
-## Implementing the Retriever
+The Retriever class wraps multiple search indexes and provides a unified interface:
 
 ```python
 from typing import Any, Dict, List, Protocol, Tuple
@@ -71,11 +79,11 @@ class Retriever:
         # so fusion has material to work with.
         per_index = [index.search(query_text, k * 2) for index in self._indexes]
 
-        fused: Dict[int, float] = {}
-        docs: Dict[int, Dict[str, Any]] = {}
+        fused: Dict[Any, float] = {}
+        docs: Dict[Any, Dict[str, Any]] = {}
         for results in per_index:
             for rank, (doc, _score) in enumerate(results, start=1):
-                key = id(doc) if "id" not in doc else doc["id"]
+                key = doc.get("id", id(doc))
                 docs[key] = doc
                 fused[key] = fused.get(key, 0.0) + 1.0 / (k_rrf + rank)
 
@@ -83,14 +91,14 @@ class Retriever:
         return [(docs[key], score) for key, score in ranked[:k]]
 ```
 
-Design points to notice:
+A few design points to notice:
 
-- **Documents need identity.** Fusion must recognise that the chunk BM25 returned and the chunk the vector index returned are the same chunk. Give every document a stable `id` at index time and key fusion on it; relying on object identity only works if both indexes store the very same dict objects.
-- **Over-fetch per index.** Asking each index for exactly `k` results starves fusion: a chunk ranked 4th by both indexes — strong consensus — would never be seen if `k = 3`. Fetching a multiple of `k` per index and cutting after fusion is standard.
-- **Scores are discarded on purpose.** The `_score` from each index is ignored; only rank enters the formula. That is RRF's whole point.
-- **`k_rrf=60` is the production default.** The lesson's `k = 1` makes differences dramatic for teaching; 60 makes rank differences gentler, which empirically works better when lists are long.
+- **Your documents need identity.** Fusion has to recognize that the chunk BM25 returned and the chunk the vector index returned are the same chunk. Give every document a stable `id` at index time and key your fusion on it; relying on object identity only works if both indexes store the very same dict objects.
+- **Over-fetch per index.** If you ask each index for exactly `k` results, you starve fusion: a chunk ranked 4th by both indexes — strong consensus — would never be seen if `k = 3`. Fetching a multiple of `k` per index and cutting after fusion is standard.
+- **Scores are discarded on purpose.** The `_score` from each index is ignored; only rank enters the formula. That's RRF's whole point.
+- **`k_rrf=60` is the production default.** Using `k = 1` makes differences dramatic for teaching; 60 makes rank differences gentler, which empirically works better when your lists are long.
 
-Wiring it up reuses the earlier pieces — chunk once, add every chunk to the retriever (which fans out to both indexes), then search:
+Wiring it up reuses the earlier pieces — you chunk once, add every chunk to the retriever (which fans out to both indexes), then search:
 
 ```python
 retriever = Retriever(vector_index, bm25_index)
@@ -100,21 +108,37 @@ for chunk in chunks:
 results = retriever.search("what happened with INC-2023-Q4-011?", k=3)
 ```
 
-(One adaptation is needed in practice: the vector index from Lesson 36 searches by embedding, not raw text. In a unified interface, the vector index embeds the query internally — which is why giving it the embedding helper at construction time is the clean design.)
+One adaptation you'll need in practice: the vector index from the earlier lesson searches by embedding, not raw text. In a unified interface, the vector index embeds the query internally — which is why giving it the embedding helper at construction time is the clean design.
 
-## Does it actually help?
+The key insight is that by maintaining consistent APIs across different search implementations, we can easily combine them without tight coupling.
 
-Recall the motivating failure: vector-only search for the incident ID returned the cybersecurity section first (correct) but a financial analysis section second (irrelevant — it never mentions the incident), ahead of the software engineering section that does. With the hybrid retriever, the top three become the cybersecurity incident report, the software engineering section, and a legal developments section — the two sections that actually discuss the incident now lead, because BM25's exact-match signal promoted them and RRF rewarded their agreement with the semantic ranking. That is the complementary-strengths argument from Lesson 37, demonstrated rather than asserted.
+## Testing the Hybrid Approach
+
+Remember our earlier problem where searching for "what happened with INC-2023-Q4-011?" returned unexpected results from the vector-only approach? The cybersecurity incident (Section 10) came first, but financial analysis (Section 3) came second instead of the more relevant software engineering section.
+
+With our hybrid retriever, we now get much better results:
+
+- Section 10: Cybersecurity Analysis — Incident Response Report (most relevant)
+- Section 2: Software Engineering — Project Phoenix Stability Enhancements (second most relevant)
+- Section 5: Legal Developments (third)
+
+The two sections that actually discuss the incident now lead, because BM25's exact-match signal promoted them and RRF rewarded their agreement with the semantic ranking.
+
+This demonstrates how combining semantic and lexical search can overcome the limitations of either approach used alone.
 
 ## Extensibility
 
-Because every index implements the same small protocol — `add_document()` and `search()` — adding a new retrieval method is additive, not invasive. A keyword index with different tokenization, a graph-based search over document links, a specialized index for code or tables: implement the interface, pass it to the Retriever constructor, and it participates in fusion automatically. Each index stays focused and independently testable; the Retriever owns only coordination and merging. This is the architecture production hybrid search systems converge on, and it completes the section's arc: chunk well, embed for meaning, index for exact terms, fuse the rankings, and only then prompt CLD with what survives.
+The beauty of this architecture is its extensibility. Since all indexes implement the same SearchIndex protocol with `add_document()` and `search()` methods, you can easily add new search methodologies.
+
+Want to add a keyword-based index? A graph-based search? A specialized domain index? Just implement the same interface and the Retriever will automatically incorporate it into the fusion process.
+
+This modular approach keeps each search implementation focused and testable while providing a clean way to combine their strengths in the final system. It's the architecture production hybrid search systems converge on, and it completes this section's arc: chunk well, embed for meaning, index for exact terms, fuse the rankings, and only then prompt CLD with what survives.
 
 ## Key takeaways
 
 - A Retriever wraps multiple indexes behind one interface, fanning documents and queries out to all of them.
-- Raw scores from different indexes are incommensurable; ranks are comparable, so fuse ranks, not scores.
-- RRF scores a document as Σ 1/(k + rank) across indexes; consensus across methods wins, one-sided hits still get partial credit.
+- Raw scores from different indexes are incommensurable; ranks are comparable, so you fuse ranks, not scores.
+- RRF scores a document as Σ 1/(k + rank) across indexes; consensus across methods wins, and one-sided hits still get partial credit.
 - Give documents stable IDs, over-fetch candidates per index, and use `k_rrf = 60` in production.
 - Hybrid retrieval fixes the exact-term blind spot of semantic search while keeping its conceptual reach.
 - The shared index protocol makes new search methods plug-in additions rather than rewrites.
