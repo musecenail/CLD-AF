@@ -155,4 +155,26 @@ You must brief leadership on a competitor's new product. **Delegation:** you kee
 
 Al fluency is effective, efficient, ethical, and safe collaboration, built from four competencies. The model predicts plausible language within a limited context window, which explains its strengths and its failure modes, so match tasks to strengths and calibrate verification to stakes. Delegate deliberately among human, Al, and shared work. Describe completely — product, process, performance. Discern critically, and feed what you learn back into sharper descriptions. Stay diligent, because responsibility remains human. And when something goes wrong, ask which D failed.
 
+## Lessons
+
+Full per-lesson notes, in course order:
+
+| # | Lesson | Focus |
+| --- | --- | --- |
+| 1 | [Introduction to Al Fluency](lessons/01-introduction-to-al-fluency/README.md) | Collaboration over technology; the 4Ds at a glance; setting up practice |
+| 2 | [Why do we need Al Fluency?](lessons/02-why-do-we-need-al-fluency/README.md) | Effective, efficient, ethical, safe; Automation, Augmentation, Agency |
+| 3 | [The 4D Framework](lessons/03-the-4d-framework/README.md) | Delegation, Description, Discernment, Diligence as one loop |
+| 4 | [Generative Al Fundamentals](lessons/04-generative-al-fundamentals/README.md) | Transformers, data, compute; pre-training and fine-tuning; context window |
+| 5 | [Capabilities & Limitations](lessons/05-capabilities-limitations/README.md) | Versatility and tool use versus cutoff, hallucination, and reasoning limits |
+| 6 | [A Closer Look at Delegation](lessons/06-a-closer-look-at-delegation/README.md) | Problem Awareness, Platform Awareness, Task Delegation |
+| 7 | [Project Planning and Delegation](lessons/07-project-planning-and-delegation/README.md) | Choosing a project, defining vision, breaking down and assigning tasks |
+| 8 | [A Closer Look at Description](lessons/08-a-closer-look-at-description/README.md) | Product, Process, and Performance description |
+| 9 | [Effective Prompting Techniques](lessons/09-effective-prompting-techniques/README.md) | Six foundational techniques and iterative refinement |
+| 10 | [A Closer Look at Discernment](lessons/10-a-closer-look-at-discernment/README.md) | Product, Process, and Performance discernment; expertise as the instrument |
+| 11 | [The Description–Discernment Loop](lessons/11-the-description-discernment-loop/README.md) | Executing the project: describe, discern, refine, integrate |
+| 12 | [A Closer Look at Diligence](lessons/12-a-closer-look-at-diligence/README.md) | Creation, Transparency, and Deployment diligence; the diligence statement |
+| 13 | [Conclusion](lessons/13-conclusion/README.md) | The framework whole; fluency as ongoing practice |
+| 14 | [Certificate of Completion](lessons/14-certificate-of-completion/README.md) | Final quiz, completion badge, and framework self-check |
+| 15 | [Additional Activities](lessons/15-additional-activities/README.md) | Fluency plan, prompt library, and game-night practice |
+
 **Next module:** [Module 3: Building with the CLD API](../03-building-with-CLD-api/README.md), where description becomes prompts and schemas, and discernment becomes evaluation.
