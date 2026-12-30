@@ -11,13 +11,21 @@
 - Identify the event types and extract text from `contentBlockDelta` events.
 - Describe how streamed chunks reach a real frontend.
 
-## The waiting problem
+Streaming lets your users see CLD's answer as it's generated, instead of waiting for the whole response. In this lesson, you'll call the streaming API, inspect its events, and pull the text out of them.
 
-With plain `converse`, the user stares at a spinner until the entire response is generated — easily 10–30 seconds for a long answer. The total generation time is the same either way, but perceived responsiveness is not: text appearing within a second and growing steadily feels alive, while a long blank wait feels broken. Streaming closes that gap by delivering the response in pieces as the model produces them.
+## How Streaming Works
 
-## How streaming changes the flow
+With plain `converse`, your user watches a spinner until the full response is ready. For a long answer, that can easily take 10–30 seconds.
 
-`converse_stream` takes the same parameters as `converse` — model ID, messages, system prompt, inference config — but instead of returning a finished envelope, it returns immediately with a `stream` object: a generator that yields events as generation proceeds. Your server consumes events and forwards text chunks onward (to a terminal, a WebSocket, a Server-Sent Events channel), so the user watches the answer materialize.
+The total generation time is the same either way. What changes is how it feels. Text that appears within a second and keeps growing feels responsive. A long blank wait feels broken.
+
+Streaming closes that gap. You get the response in pieces, as CLD produces them, and you pass each piece on to your user right away.
+
+Here's how the flow changes. `converse_stream` takes the same parameters as `converse`: model ID, messages, system prompt, and inference config. But instead of returning a finished envelope, it returns immediately with a `stream` object. That stream is a generator, and it yields events as generation proceeds. Your server reads those events and forwards the text chunks onward, to a terminal, a WebSocket, or a Server-Sent Events channel. Your user watches the answer take shape.
+
+## Basic Implementation
+
+Here's a first version to try. You make the streaming call, then loop over the events and print each one:
 
 ```python
 messages = []
@@ -29,24 +37,26 @@ for event in response["stream"]:
     print(event)
 ```
 
-Printing raw events is the right first experiment: you see the response arrive as a sequence of small dictionaries rather than one blob.
+Printing the raw events is a good first experiment. You'll see small dictionaries arrive in sequence instead of one large blob.
 
-## The event sequence
+## Understanding Stream Events
 
 Events arrive in a predictable order:
 
-1. **`messageStart`** — the assistant message has begun; carries the role.
-2. **`contentBlockStart`** — a new content block is starting (relevant once blocks can be text, tool use, etc.).
-3. **`contentBlockDelta`** (repeated) — incremental pieces of the block; for text, each carries a `delta` with a `text` chunk, often a word fragment like "The" or "XenonLin".
+1. **`messageStart`** — the assistant message has begun. This event carries the role.
+2. **`contentBlockStart`** — a new content block is starting. This matters once blocks can be text, tool use, and so on.
+3. **`contentBlockDelta`** (repeated) — an incremental piece of the block. For text, each one carries a `delta` with a `text` chunk, often a word fragment like "The" or "XenonLin".
 4. **`contentBlockStop`** — the block is complete.
-5. **`messageStop`** — generation ended; carries the stop reason.
-6. **`metadata`** — final accounting such as token usage and latency.
+5. **`messageStop`** — generation has ended. This event carries the stop reason.
+6. **`metadata`** — final accounting, such as token usage and latency.
 
-For basic text streaming, only `contentBlockDelta` needs handling; the rest are framing and bookkeeping. But do not ignore `messageStop` and `metadata` in production code — the stop reason tells you whether the model finished naturally or hit a limit, and usage data feeds cost tracking.
+For basic text streaming, you only need to handle `contentBlockDelta`. The rest is framing and bookkeeping.
 
-## Extracting and displaying text
+That said, don't ignore `messageStop` and `metadata` in production code. The stop reason tells you whether CLD finished naturally or hit a limit. The usage data feeds your cost tracking.
 
-Filter for delta events, pull the chunk, display it without added newlines, and accumulate the full text for storage:
+## Extracting the Text
+
+Here's how you get usable text out of the stream. You filter for delta events, pull out each chunk, display it without adding newlines, and keep a running copy of the full text:
 
 ```python
 response = bedrock.converse_stream(modelId=MODEL_ID, messages=messages)
@@ -61,39 +71,41 @@ for event in response["stream"]:
 print("\n--- complete ---\n" + full_text)
 ```
 
-Two details matter. First, `end=""` suppresses print's automatic newline so chunks join into natural prose; `flush=True` forces each chunk out immediately instead of letting Python buffer it, which would defeat the purpose. Second, **a stream can be consumed only once** — it is a live generator, not a replayable recording. If you printed raw events in an experiment and now want the text, make a fresh request.
+Two details matter here. First, `end=""` stops `print` from adding a newline, so your chunks join into natural prose. And `flush=True` pushes each chunk out immediately instead of letting Python buffer it, which would defeat the whole purpose.
 
-Accumulating `full_text` is not optional bookkeeping: when the stream ends you need the complete assistant message to append to your conversation history (Lesson 4), because Bedrock will not remember it for you.
+Second, **you can consume a stream only once**. It's a live generator, not a recording you can replay. If you printed the raw events in an experiment and now want the text, make a fresh request.
 
-## From terminal to real application
+Accumulating `full_text` isn't optional bookkeeping, either. When the stream ends, you need the complete assistant message for your conversation history (Lesson 4). Bedrock won't remember it for you.
 
-In a product, the loop body changes but the shape does not:
+## Practical Applications
 
-- **Forward each chunk to the frontend** over WebSockets or Server-Sent Events; the UI appends to the growing message.
-- **Render incrementally**, being careful with markdown that is temporarily unclosed mid-stream (an open code fence will resolve by the end).
-- **Persist the assembled message** once streaming completes, and only then treat the turn as finished.
-- **Handle mid-stream errors.** A failure halfway leaves a partial answer on screen; decide in advance whether you keep, mark, or discard partial output, and surface the error honestly rather than freezing the UI.
+In a real product, the loop body changes, but the shape stays the same:
 
-Streaming also composes with everything learned so far: system prompts, temperature, and multi-turn history all pass through unchanged. It is purely a delivery mechanism.
+- **Forward each chunk to the frontend** over WebSockets or Server-Sent Events. Your UI appends it to the growing message.
+- **Render incrementally.** Watch out for markdown that's temporarily unclosed mid-stream. An open code fence will resolve by the end.
+- **Persist the assembled message** once streaming completes. Only then should you treat the turn as finished.
+- **Handle mid-stream errors.** A failure halfway through leaves a partial answer on screen. Decide in advance whether you'll keep, mark, or discard partial output, and surface the error honestly instead of freezing the UI.
 
-One more design consideration: streaming changes failure semantics. With a single blocking call, an error means no answer; with streaming, an error can mean half an answer already shown to the user. Decide whether partial text is kept, marked as interrupted, or replaced by a retry, and make sure your history storage only records completed turns — otherwise the next request replays a truncated assistant message as if it were whole.
+Streaming also works with everything you've learned so far. System prompts, temperature, and multi-turn history all pass through unchanged. It's purely a delivery mechanism.
 
-Streaming is also worth enabling for perceived performance even in non-chat surfaces: a long report, a code generation panel, or a summarization view all feel faster when content appears progressively. Conversely, batch pipelines gain nothing from it and should use plain calls, since no human is watching and the simpler envelope is easier to handle.
+Streaming also changes what failure looks like. With a single blocking call, an error means no answer. With streaming, an error can mean half an answer is already on screen. Decide whether partial text gets kept, marked as interrupted, or replaced by a retry. And make sure your history storage only records completed turns. Otherwise, your next request replays a truncated assistant message as if it were whole.
 
-## Common mistakes
+Streaming helps perceived performance outside chat, too. A long report, a code generation panel, or a summarization view all feel faster when content appears progressively. Batch pipelines are the opposite case. No human is watching, so you gain nothing, and the simpler plain-call envelope is easier to handle.
 
-- **Trying to iterate the same stream twice** — the second pass yields nothing. Re-request if you need another look.
-- **Buffering chunks** (no flush, or collecting everything before sending to the client), which recreates the spinner problem with extra steps.
-- **Forgetting to accumulate and store** the full text, breaking the next turn's history.
-- **Ignoring stop reason and metadata**, losing truncation signals and usage accounting.
-- **Assuming chunks are words or sentences.** They are arbitrary token fragments; concatenate, never insert spaces between them.
+A few mistakes to avoid:
+
+- **Iterating the same stream twice.** The second pass yields nothing. Make a new request if you need another look.
+- **Buffering chunks**, by skipping the flush or collecting everything before you send it to the client. That recreates the spinner problem with extra steps.
+- **Forgetting to accumulate and store the full text.** That breaks the next turn's history.
+- **Ignoring the stop reason and metadata.** You lose truncation signals and usage accounting.
+- **Assuming chunks are words or sentences.** They're arbitrary token fragments. Concatenate them, and never insert spaces between them.
 
 ## Key takeaways
 
-- `converse_stream` returns a generator of events immediately; text arrives in `contentBlockDelta` chunks.
-- Event order: `messageStart` → block start/deltas/stop → `messageStop` → `metadata`.
-- Display chunks with `end=""` and flushing; accumulate the full text for history and storage.
-- Streams are single-use; forward chunks via WebSockets/SSE in real apps and plan for partial-output errors.
+- `converse_stream` returns a generator of events immediately, and text arrives in `contentBlockDelta` chunks.
+- Event order: `messageStart`, then block start, deltas, and stop, then `messageStop`, then `metadata`.
+- Display chunks with `end=""` and flushing, and accumulate the full text for history and storage.
+- Streams are single-use. Forward chunks over WebSockets or SSE in real apps, and plan for partial-output errors.
 
 ---
 

@@ -11,18 +11,20 @@
 - Add an expected-format field to test cases and dispatch to the right validator.
 - Combine code and model scores into one metric and interpret it correctly.
 
-## The mechanical half of quality
+Your model grader judges whether an output solves the task. Now you'll add the mechanical half with code: exact format and syntax checks, combined into one metric.
 
-Lesson 14's model grader judges whether the output *solves the task*. It is comparatively unreliable at the mechanical questions: is this *only* code, with no explanation wrapped around it, and does it *parse*? Those are exactly the questions code answers perfectly. Code-based grading adds that layer:
+## How Code Grading Works
 
-- **Format compliance** — the output contains only the requested artifact (Python, JSON, or regex), no headers, commentary, or fences.
+Here's the gap: a model grader is comparatively unreliable on mechanical questions. Is this *only* code, with no explanation wrapped around it? Does it *parse*? Code answers those perfectly, checking two things:
+
+- **Format compliance** — the output contains only the requested artifact, whether that's Python, JSON, or regex. No headers, commentary, or fences.
 - **Valid syntax** — the artifact actually parses or compiles.
 
-Scoring is binary and unapologetic: parses → 10, fails → 0. There is no partial credit for almost-valid JSON, because downstream systems offer none either.
+Scoring is binary: parses → 10, fails → 0. There's no partial credit for almost-valid JSON, because downstream systems offer none either.
 
-## Validators from built-in parsers
+## Setting Up Validation Functions
 
-Python's standard library already contains a parser for each format; the validators are thin wrappers:
+Here's the good news: Python's standard library already has a parser for each format, so your validators are thin wrappers:
 
 ```python
 import ast
@@ -51,11 +53,11 @@ def validate_regex(text: str) -> int:
         return 0
 ```
 
-Notes on each: `json.loads` fully parses, so trailing commentary after the JSON object fails — which is precisely the format violation you want to catch. `ast.parse` builds an abstract syntax tree without executing anything, making it safe on untrusted model output; never `exec` generated code just to check it. `re.compile` validates pattern syntax (a pattern can compile and still match the wrong things — that semantic layer remains the model grader's job). The `strip()` calls forgive surrounding whitespace while still rejecting substantive extra content.
+Here's what each gives you. `json.loads` fully parses, so trailing commentary after the JSON fails — precisely the violation you want to catch. `ast.parse` builds a syntax tree without executing anything, making it safe on untrusted output; never `exec` generated code just to check it. `re.compile` validates pattern syntax, though a pattern can compile and still match the wrong things — that semantic layer stays with the model grader. The `strip()` calls forgive surrounding whitespace while rejecting substantive extra content.
 
-## Test cases must declare their format
+## Adding Format Information to Test Cases
 
-Dispatching requires knowing what each case expects, so the dataset schema grows a field:
+To dispatch correctly, you need to know what each case expects, so the dataset schema grows a field:
 
 ```json
 {
@@ -64,20 +66,22 @@ Dispatching requires knowing what each case expects, so the dataset schema grows
 }
 ```
 
-`format` is one of `"json"`, `"python"`, or `"regex"`. Update the dataset-generation prompt (Lesson 12) to emit it, and regenerate or annotate the dataset once — then freeze it again for comparability. This is a general pattern: as grading criteria sharpen, test cases accrete the metadata graders need (expected format today; perhaps expected values or difficulty tags tomorrow).
+`format` is one of `"json"`, `"python"`, or `"regex"`. Update the dataset-generation prompt (Lesson 12) to emit it, regenerate or annotate the dataset once, then freeze it again for comparability.
 
-## Help the prompt pass its own eval
+This is a general pattern: as criteria sharpen, test cases accrete the metadata graders need — expected format today, perhaps expected values or difficulty tags tomorrow.
 
-Code grading also tells you how to improve the prompt under test. Make the format contract explicit in the instructions:
+## Improving Your Prompt
+
+Code grading also tells you how to improve the prompt under test. Make the format contract explicit:
 
 - Respond only with Python, JSON, or a plain regex, as the task requires.
 - No comments, commentary, or explanation.
 
-And apply Lesson 9's mechanism where appropriate: prefill the opening code fence and stop on the closing fence so the harvested output is the bare artifact. Watch the code-grader score respond as you iterate — format compliance is usually the fastest criterion to drive to near-perfect once instructions and mechanism align.
+Where it fits, apply Lesson 9's mechanism too: prefill the opening code fence and stop on the closing fence, so you harvest the bare artifact. Watch the code-grader score as you iterate — format compliance is usually fastest to drive near-perfect once instructions and mechanism align.
 
-## Dispatch and score combination
+## Combining Scores
 
-Select the validator by the case's declared format:
+First, select the validator by the case's declared format:
 
 ```python
 def grade_syntax(output: str, test_case: dict) -> int:
@@ -89,7 +93,7 @@ def grade_syntax(output: str, test_case: dict) -> int:
     return validate_regex(output)
 ```
 
-Then merge with the model score inside `run_test_case`. The simple, defensible default is an unweighted average:
+Then merge it with the model score inside `run_test_case`. The simple, defensible default is an unweighted average:
 
 ```python
 model_grade = grade_by_model(test_case, output)
@@ -98,19 +102,23 @@ syntax_score = grade_syntax(output, test_case)
 score = (model_score + syntax_score) / 2
 ```
 
-Equal weighting says semantic quality and technical correctness matter equally. Adjust when your use case disagrees — a pipeline that crashes on invalid JSON might weight syntax higher, or treat syntax 0 as an automatic overall failure regardless of model score. The weighting is a product decision; make it explicitly rather than by accident. Keep both component scores in the result record alongside the combined one, so a falling average can be attributed to format, syntax, or task-following.
+Equal weighting says semantic quality and technical correctness matter equally. Adjust when your use case disagrees: a pipeline that crashes on invalid JSON might weight syntax higher, or treat syntax 0 as automatic overall failure regardless of model score. The weighting is a product decision — make it explicitly, not by accident.
 
-## Interpreting the combined score
+Keep both component scores alongside the combined one, so a falling average can be attributed to format, syntax, or task following.
 
-The combined metric now reflects both halves of quality: does it solve the task (model grader), and is it clean, parseable output (code grader). As always, a single number in isolation means little. Its value is comparative — this prompt version vs. the last, on the same frozen dataset with the same graders. Use the baseline to test each prompt change, keep what measurably helps, and let per-case component scores tell you *which* criterion a change affected. A change that lifts syntax to 10s while denting task-following is a trade-off to decide with eyes open, not a mystery.
+## Interpreting Results
 
-## Common mistakes
+Your combined metric now reflects both halves: does it solve the task (model grader), and is it clean, parseable output (code grader)? As always, a single number alone means little; its value is comparative — this version vs. the last, on the same frozen dataset with the same graders.
 
-- **Executing generated code to validate it** instead of parsing with `ast.parse` — unsafe and unnecessary.
-- **Forgetting the `format` field** in dataset generation, leaving the dispatcher guessing.
-- **Averaging away a hard failure** when your system truly cannot tolerate invalid syntax; consider gating instead of averaging.
-- **Storing only the combined score**, losing attribution between semantic and mechanical failures.
-- **Reading meaning into one run's absolute number** rather than version-to-version movement.
+Test each change against your baseline, keep what measurably helps, and let per-case components show *which* criterion a change affected. A change lifting syntax to 10s while denting task following is a trade-off to decide with eyes open, not a mystery.
+
+Watch out for these common mistakes:
+
+- **Executing generated code to validate it.** Parse with `ast.parse` instead. It's safer, and execution is unnecessary.
+- **Forgetting the `format` field in dataset generation.** Your dispatcher will be left guessing.
+- **Averaging away a hard failure.** If your system truly can't tolerate invalid syntax, consider gating instead of averaging.
+- **Storing only the combined score.** You lose attribution between semantic and mechanical failures.
+- **Reading meaning into one run's absolute number.** Judge by version-to-version movement instead.
 
 ## Key takeaways
 

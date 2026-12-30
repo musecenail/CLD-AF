@@ -10,35 +10,41 @@
 - Generate test cases with CLD and extract them as clean JSON.
 - Save the dataset to disk so runs are repeatable and comparable.
 
-## Start from a goal, not a prompt
+In this lesson, you'll define what success looks like for a real example and have CLD generate test cases for it. Then you'll save those cases, so every run uses the same inputs.
 
-The running example for this section is a feature that helps users write AWS-specific artifacts: given a task description, return exactly one of a Python function, a JSON configuration, or a regular expression — with **no** explanations, headers, or extra formatting. That last requirement is what makes the example instructive: "only the code" is a crisp, checkable criterion, and crisp criteria are what graders (Lessons 14–15) feed on.
+## Setting Up the Goal
 
-Before generating data, pin down:
+Here's your running example: a feature that helps users write AWS-specific artifacts. Given a task description, it returns exactly one of a Python function, a JSON configuration, or a regular expression — with **no** explanations, headers, or extra formatting.
+
+That last requirement makes the example instructive. "Only the code" is a crisp, checkable criterion, and crisp criteria are what your graders (Lessons 14–15) feed on.
+
+Before you generate any data, pin down three things:
 
 - **Input shape:** a natural-language task description.
 - **Output types:** Python, JSON, or regex.
-- **Format contract:** the artifact alone, nothing around it.
+- **Format contract:** the artifact alone, with nothing around it.
 
-The baseline prompt (v1) is deliberately plain — a template asking for a solution to the task — because the eval's job is to measure how far plain gets you:
+Your baseline prompt is deliberately plain — it just asks for a solution:
 
 ```python
 def build_prompt(task: str) -> str:
     return f"Please provide a solution to the following task: {task}"
 ```
 
-## Two ways to get test cases
+That's the point: your eval measures how far plain gets you.
 
-An evaluation dataset is a list of input records that will be merged into the template one at a time. You can:
+## Creating Evaluation Datasets
 
-- **Write cases by hand** — full control, slow, and subject to the author's blind spots (Lesson 10).
-- **Generate them with CLD** — fast, varied, and surprisingly realistic, at the cost of reviewing what it invents.
+An evaluation dataset is a list of input records you'll merge into the template one at a time. You can:
 
-Generation is the pragmatic default for bootstrapping. Use a fast, cheap model such as Haiku: you are manufacturing test inputs in bulk, not solving hard problems, and per Lesson 1 that is Haiku's home turf. Hand-written and production-harvested cases can be mixed in later as real failures reveal themselves.
+- **Write cases by hand** — full control, but slow and subject to your blind spots (Lesson 10).
+- **Generate them with CLD** — fast, varied, and surprisingly realistic, if you review what it invents.
 
-## Generating with code
+Generation is the pragmatic default for bootstrapping. Use a fast, cheap model like Haiku: you're manufacturing inputs in bulk, not solving hard problems, and that's Haiku's home turf (Lesson 1). Mix in hand-written and production-harvested cases later as real failures appear.
 
-The generator asks CLD for tasks in a strict JSON shape, using the prefill-plus-stop technique from Lesson 9 to get parseable output:
+## Generating Test Data with Code
+
+Here's the generator. It asks CLD for tasks in a strict JSON shape, using prefill plus stop sequence (Lesson 9) for parseable output:
 
 ```python
 import json
@@ -59,13 +65,13 @@ Respond with a JSON array of objects, each shaped like:
     return json.loads(text.strip())
 ```
 
-Notice the pieces assembling from earlier lessons: message helpers (Lesson 4), the `chat` wrapper, prefill and stop sequence (Lessons 8–9), and defensive parsing. The example output embedded in the prompt anchors the schema; the fence trick guarantees the reply is the JSON array and nothing else.
+Notice the pieces assembling: message helpers (Lesson 4), the `chat` wrapper, prefill and stop sequence (Lessons 8–9), defensive parsing. The example shape anchors the schema; the fence trick guarantees the reply is the JSON array and nothing else.
 
-Generated tasks look like real work: extract an AWS account ID from an ARN (regex or Python), write a JSON schema/policy for an EC2 configuration, craft a regex validating S3 bucket names. That realism is the point — the dataset should stress the prompt the way users will.
+Generated tasks look like real work: extract an AWS account ID from an ARN, write a JSON schema/policy for an EC2 configuration, craft a regex validating S3 bucket names. That realism is the point — your dataset should stress the prompt the way users will.
 
-## Persist the dataset
+## Saving Your Dataset
 
-Save generated cases to a file immediately:
+Save your cases to a file immediately:
 
 ```python
 dataset = generate_dataset()
@@ -74,21 +80,19 @@ with open("dataset.json", "w") as f:
     json.dump(dataset, f, indent=2)
 ```
 
-Persistence is not housekeeping; it is methodology. Comparing prompt versions requires the *same* cases every run (Lesson 11). Regenerating data between runs injects noise that masquerades as prompt improvement or regression. A saved `dataset.json` also becomes a reviewable artifact: teammates can inspect coverage, add cases for bugs found in production, and version it alongside the prompt.
+This isn't housekeeping; it's methodology. Comparing versions requires the *same* cases every run (Lesson 11). Regenerating between runs injects noise that masquerades as improvement or regression. A saved `dataset.json` is also reviewable: teammates can inspect coverage, add production-bug cases, and version it with the prompt.
 
-## Scale and quality notes
+Three cases suffice to build and debug the pipeline, not to make decisions. Production-grade evaluation wants many more, with deliberate variety: each output type represented, easy and hard tasks, terse and verbose phrasings, edge cases like ambiguous tasks. Review generated cases before trusting them — duplicates, impossible tasks, or debatable output types corrupt every score. And remember, your dataset defines "good" operationally: if a real input category is absent, your eval can't warn you about it.
 
-Three cases suffice to build and debug the pipeline. They do not suffice to make decisions: production-grade evaluation wants significantly more cases with deliberate variety — each output type well represented, easy and hard tasks, terse and verbose phrasings, edge cases like ambiguous tasks. Also review generated cases before trusting them; a generator can produce duplicates, impossible tasks, or tasks whose "correct" output type is debatable, and flawed cases corrupt every score computed from them. Finally, remember the dataset defines what "good" means operationally — if a category of real input is absent from the dataset, the eval cannot warn you about it.
+Do a quick diversity audit before first use: count cases per output type, skim for near-duplicates, check difficulty varies. Fifteen versions of one easy task yield comforting scores that say nothing about real usage's hard tail. Regenerate with explicit variety instructions or hand-add missing categories.
 
-Generated datasets also benefit from a quick diversity audit before first use: count cases per output type, skim for near-duplicates, and check that difficulty varies. If the generator produced fifteen variations of the same easy task, your eval will report comforting scores that say nothing about the hard tail of real usage. Regenerate with explicit variety instructions or hand-add the missing categories.
+Watch out for these mistakes:
 
-## Common mistakes
-
-- **Regenerating the dataset between prompt versions**, destroying comparability.
-- **Never reading the generated cases**, letting duplicates or nonsense set your quality bar.
-- **Using an expensive model for bulk generation** when Haiku-class speed and cost fit the job.
-- **Skipping the format contract** in the goal, leaving graders nothing crisp to check.
-- **Treating three cases as evidence** rather than scaffolding.
+- **Regenerating the dataset between prompt versions.** This destroys your ability to compare.
+- **Never reading the generated cases.** Duplicates or nonsense will set your quality bar.
+- **Using an expensive model for bulk generation.** Haiku-class speed and cost fit this job better.
+- **Skipping the format contract in your goal.** Your graders will have nothing crisp to check.
+- **Treating three cases as evidence.** They're scaffolding, not proof.
 
 ## Key takeaways
 

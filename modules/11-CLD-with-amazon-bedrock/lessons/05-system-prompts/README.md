@@ -11,33 +11,41 @@
 - Build a reusable `chat` helper with an optional system prompt.
 - State the technical constraints: non-empty, list-of-blocks shape, top-level placement.
 
-## Turning a general model into a specialist
+In this lesson, you will use a system prompt to turn CLD from a general assistant into a specialist. You will pass that prompt through the Converse API and wrap it in a reusable helper. You will also learn the technical rules you have to follow.
 
-Out of the box, CLD is a generalist. A product usually needs a specialist: an AWS support assistant that answers cloud-hosting questions with AWS services, stays on topic, and politely declines everything else. The system prompt is the mechanism that performs that specialization — a standing instruction, supplied by you the developer, that frames every response in the conversation.
+Out of the box, CLD is a generalist. Your product usually needs a specialist: for example, an AWS support assistant that answers cloud-hosting questions with AWS services, stays on topic, and politely declines everything else. A system prompt is how you create that specialist. It is a standing instruction from you, the developer, that frames every response in the conversation.
 
-## Why not just put instructions in the user message?
+## The Problem with User-Level Instructions
 
-The naive approach stuffs requirements into the user turn: "mention AWS services, don't mention competitors, include setup steps…" followed by the actual question. It breaks down quickly:
+Your first idea might be to put the instructions in the user message: "mention AWS services, don't mention competitors, include setup steps…" followed by the actual question.
 
-- You must anticipate every question and edge case in advance, because the instruction list is all the guidance the model gets.
-- The list grows unwieldy and has to be repeated on every turn.
-- Internal instructions leak into the visible conversation, cluttering the user's view.
-- The right requirements vary by question, so a fixed list is simultaneously too much and too little.
+That approach breaks down quickly:
 
-## Roles beat rules
+- You have to anticipate every question and edge case in advance, because your instruction list is all the guidance the model gets.
+- Your list grows unwieldy, and you have to repeat it on every turn.
+- Your internal instructions leak into the visible conversation and clutter your user's view.
+- The right requirements vary by question, so a fixed list is both too much and too little at the same time.
 
-A system prompt instead assigns CLD a professional role — "You are an AWS cloud support specialist…" — and lets the model generalize from that identity. A person in that role naturally recommends RDS or Aurora for Postgres hosting, includes AWS-specific setup steps, never pitches a competitor, and deflects a bread-recipe request without needing a rule for bread. The benefits compound:
+## System Prompts: A Better Approach
 
-- **Consistency:** guidance applies uniformly across all turns and users.
-- **Mindset, not just constraints:** the model adopts the expertise and judgment of the role, filling gaps sensibly.
+A system prompt takes a different approach. You assign CLD a professional role — "You are an AWS cloud support specialist…" — and let the model generalize from that identity.
+
+A person in that role naturally recommends RDS or Aurora for Postgres hosting. They include AWS-specific setup steps. They never pitch a competitor. And they deflect a bread-recipe request without needing a rule about bread.
+
+Here is why that works better for you:
+
+- **Consistency:** your guidance applies uniformly across all turns and users.
+- **Mindset, not just constraints:** the model adopts the expertise and judgment of the role, so it fills gaps sensibly.
 - **Focus:** responses stay on-topic and on-brand by default.
-- **No scenario enumeration:** novel questions are handled by the role's general competence rather than your foresight.
+- **No scenario enumeration:** new questions are handled by the role's general competence, not by your foresight.
 
-This does not mean system prompts should contain *only* a role sentence. Real ones often add scope boundaries, tone guidance, output-format rules, and escalation behavior. The lesson's point is about the center of gravity: lead with identity and purpose, then add specific guardrails where you have evidence they are needed.
+That does not mean your system prompt should contain *only* a role sentence. Real system prompts often add scope boundaries, tone guidance, output-format rules, and escalation behavior.
 
-## Passing a system prompt in Converse
+The point is about the center of gravity. Lead with identity and purpose. Then add specific guardrails where you have evidence you need them. Writing a rule list instead of a role is a common mistake: enumerated do's and don'ts generalize poorly, while identity plus a few guardrails generalizes well.
 
-The `converse` call takes a top-level `system` parameter: a list of content blocks, same block style as messages.
+## Implementing System Prompts
+
+The `converse` call takes a top-level `system` parameter. It is a list of content blocks, in the same block style as messages. Here is how you pass it:
 
 ```python
 system_prompt = (
@@ -52,11 +60,11 @@ response = bedrock.converse(
 )
 ```
 
-The system prompt is processed before any user message, so it frames how everything after it is interpreted. It is not part of the `messages` list and does not consume a turn or break role alternation.
+Your system prompt is processed before any user message, so it frames how everything after it is interpreted. It is not part of the `messages` list. It does not consume a turn, and it does not break role alternation.
 
-## A flexible chat helper
+## Building a Flexible Chat Function
 
-Wrapping the call so the system prompt is optional keeps experiments easy — the same code path with and without specialization:
+Next, wrap the call so the system prompt is optional. That keeps your experiments easy, because you use the same code path with and without specialization:
 
 ```python
 def chat(messages, system=None):
@@ -67,21 +75,25 @@ def chat(messages, system=None):
     return response["output"]["message"]["content"][0]["text"]
 ```
 
-With `system=None`, CLD answers as its default generalist self. Pass a prompt and it adopts the role. Comparing the two on the same question is the fastest way to feel the effect: "How do I host a Postgres database?" gets a survey of every cloud and self-hosting option without a system prompt, and an AWS-only answer (RDS, Aurora, EC2-based options, setup steps) with the specialist prompt. Off-topic probes are equally revealing — the specialist declines the bread recipe while staying in character, no explicit rule required.
+With `system=None`, CLD answers as its default generalist self. When you pass a prompt, it adopts the role.
 
-## Technical details that bite
+## System Prompts in Action
 
-- **Non-empty:** a system prompt must contain at least one character; an empty string is an error. This is why the helper above only adds the parameter when a prompt is provided.
-- **Shape:** `system` is a list of dictionaries with `text` keys — `[{"text": "..."}]` — not a bare string.
-- **Placement:** it is a top-level parameter on each `converse` call, processed before the messages. You may change its value between requests (for example, tightening scope as a conversation evolves), but you cannot insert it partway through a single `messages` list.
-- **Bedrock vs. direct Anthropic API:** some newer CLD models on Anthropic's own API support mid-conversation system messages (a `system`-role entry inside `messages`). On Bedrock, that capability exists only through the InvokeModel API for some newer models; the Converse API used in this course does not offer it. In Converse, always set system instructions via the top-level `system` parameter on every call — remember it is per-request, so forgetting it on a follow-up turn silently drops the specialization.
+Comparing the two on the same question is the fastest way to feel the effect. Ask "How do I host a Postgres database?" without a system prompt, and you get a survey of every cloud and self-hosting option. Ask with the specialist prompt, and you get an AWS-only answer: RDS, Aurora, EC2-based options, and setup steps.
 
-## Common mistakes
+Off-topic questions show the same difference. The specialist declines the bread recipe while staying in character, with no explicit rule required.
 
-- **Writing a rule list instead of a role.** Enumerated do's and don'ts generalize poorly; identity plus a few guardrails generalizes well.
-- **Passing a bare string** instead of `[{"text": ...}]`, or passing an empty string.
-- **Setting the system prompt once and assuming it sticks.** It must ride along on every `converse` call, just like the message history.
-- **Expecting absolute enforcement.** A system prompt strongly steers behavior but is not a security boundary; validate outputs and enforce hard constraints in code where they truly matter.
+Do not expect absolute enforcement, though. A system prompt strongly steers behavior, but it is not a security boundary. Validate outputs, and enforce hard constraints in your code where they truly matter.
+
+## Important Technical Details
+
+Keep these details in mind as you use system prompts:
+
+- **Non-empty:** your system prompt must contain at least one character. An empty string is an error. That is why the helper above only adds the parameter when you provide a prompt.
+- **Shape:** `system` is a list of dictionaries with `text` keys — `[{"text": "..."}]` — not a bare string. Passing a bare string, or an empty string, is a common mistake.
+- **Placement:** it is a top-level parameter on each `converse` call, processed before the messages. You can change its value between requests, for example to tighten scope as a conversation evolves. But you cannot insert it partway through a single `messages` list.
+- **Send it every time:** do not set the system prompt once and assume it sticks. It has to ride along on every `converse` call, just like your message history. If you forget it on a follow-up turn, you silently drop the specialization.
+- **Bedrock vs. direct Anthropic API:** some newer CLD models on Anthropic's own API support mid-conversation system messages, a `system`-role entry inside `messages`. On Bedrock, that capability exists only through the InvokeModel API for some newer models. The Converse API you use in this course does not offer it. In Converse, always set system instructions through the top-level `system` parameter on every call.
 
 ## Key takeaways
 

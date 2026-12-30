@@ -11,27 +11,45 @@
 - Write small helper functions for appending user/assistant messages and making the call.
 - State the role-alternation rule and why it exists.
 
-## The statelessness surprise
+In this lesson, you will build a multi-turn conversation with CLD on Amazon Bedrock. You will see why you have to keep the conversation history in your own code. You will also write small helper functions that make that pattern easy to follow.
 
-Ask "What's 1 + 1?", get "2", then ask "And 3 more?" — in a chat UI the model understands you mean 2 + 3. It is natural to assume the service remembered the exchange. It did not. **Neither Bedrock nor CLD stores any of your messages or its replies.** Every API call is independent and starts from exactly what you send in that call, nothing more.
+## No Message Storage
 
-The conversational illusion is manufactured entirely on your side: your application keeps the history and replays it with each new request. Once you internalize that, a lot of API behavior stops being mysterious — including why long conversations cost more per turn (you resend, and pay to process, the whole history every time) and why "the model forgot what I said" is almost always a bug in your history management, not the model.
+Ask "What's 1 + 1?", get "2", then ask "And 3 more?" In a chat UI, the model understands that you mean 2 + 3. It is natural to assume the service remembered the exchange.
 
-## What happens without context
+It did not. **Neither Bedrock nor CLD stores any of your messages or its replies.** Every API call is independent. Each call starts from exactly what you send in that call, and nothing more.
 
-Send only "And 3 more?" as a standalone request and CLD has no antecedent for "more." It will still produce something — models are obliging that way — but the answer will be a guess at what you might mean, or a request for clarification. The model cannot recover information that was never in the request.
+You create the conversational illusion entirely on your side. Your application keeps the history and replays it with each new request.
 
-Send the full sequence instead — user: "What's 1 + 1?", assistant: "1 + 1 is 2", user: "And 3 more?" — and the follow-up resolves trivially: 2 + 3 = 5. Context is not a nice-to-have; it is the entire mechanism of conversational coherence.
+Once you see that, a lot of API behavior makes sense. Long conversations cost more per turn because you resend, and pay to process, the whole history every time. And when "the model forgot what I said," the cause is almost always a bug in your history management, not the model.
 
-## The pattern: own the list
+Do not expect server-side memory. There is none. If a message is not in the list you send, the model does not know it.
 
-Multi-turn support reduces to three habits:
+## Why Context Matters
 
-1. Keep a `messages` list in your code (per conversation/session).
-2. Append each user message before calling, and each assistant reply after.
+Here is what happens without context. Send only "And 3 more?" as a standalone request, and CLD has no antecedent for "more." It will still produce something, but the answer will be a guess at what you might mean, or a request for clarification. The model cannot recover information that was never in your request.
+
+Now send the full sequence instead — user: "What's 1 + 1?", assistant: "1 + 1 is 2", user: "And 3 more?" The follow-up resolves right away: 2 + 3 = 5.
+
+Context is not a nice-to-have. It is the entire mechanism that makes a conversation coherent.
+
+## Building Conversation Context
+
+Building context comes down to three habits:
+
+1. Keep a `messages` list in your code, one per conversation or session.
+2. Append each user message before you call, and each assistant reply after.
 3. Send the complete list on every call.
 
-Because user and assistant messages share one structure (Lesson 3), appending is uniform. Small helpers keep the bookkeeping tidy:
+Because user and assistant messages share one structure (Lesson 3), appending works the same way for both. Keep the history scoped to one conversation. If you mutate a shared list across users or sessions, their conversations will bleed into each other.
+
+Resending history has two costs you should plan for early. First, your token cost per turn grows with conversation length, because your input tokens include the entire replayed history. Prompt caching, in a later section, exists largely to soften this. Second, every model has a context window, a maximum total size for history plus reply. Very long conversations eventually need trimming or summarization.
+
+Neither concern changes the basic pattern. They just mean that "append forever" is a starting point, not a production strategy.
+
+## Helper Functions for Message Management
+
+Small helper functions keep the bookkeeping tidy. Here is how you set them up:
 
 ```python
 import boto3
@@ -50,7 +68,11 @@ def chat(messages: list) -> str:
     return response["output"]["message"]["content"][0]["text"]
 ```
 
-A two-turn conversation is then just disciplined list management:
+One note for later: once tool use and images enter the picture, preserve the full content blocks. Do not store only the extracted text you printed.
+
+## Implementing Multi-Turn Conversations
+
+With those helpers, a two-turn conversation is just disciplined list management:
 
 ```python
 messages = []
@@ -64,27 +86,17 @@ answer = chat(messages)
 print(answer)  # reasons from 2, arrives at 5
 ```
 
-The critical step people forget is appending the assistant's reply. If you only accumulate user messages, the model sees a monologue of questions with no answers and will behave accordingly — often re-answering earlier questions or losing the thread entirely.
+The step people forget most often is appending the assistant's reply. If you only accumulate user messages, the model sees a monologue of questions with no answers. It will behave accordingly, often re-answering earlier questions or losing the thread entirely.
 
-## Role alternation
+## Message Role Alternation
 
-The message list must alternate: user → assistant → user → assistant. Two user messages in a row, or two assistant messages in a row, violates the API's expectations. This mirrors natural dialogue and gives the model an unambiguous signal about who said what. Practical consequences:
+Your message list must alternate: user → assistant → user → assistant. Two user messages in a row, or two assistant messages in a row, breaks the API's expectations.
 
-- If a user sends two messages before the model replies, merge them into one user message (multiple content blocks, or concatenated text) rather than appending twice.
-- If you want to inject information mid-conversation — a retrieved document, a tool result — it goes in as part of a user-turn payload (tool results have their own block type, covered in the tool-use section), not as a second consecutive assistant message.
-- The list should normally end with a user message when you call `converse`, since that is the turn you want answered. (Deliberately ending with a partial assistant message is the prefill technique, covered in Lesson 8.)
+This mirrors natural dialogue. It also gives the model a clear signal about who said what. Here is what that means in practice:
 
-## Costs and limits hiding in the pattern
-
-Resending history has two implications worth designing around early. First, token cost per turn grows with conversation length, because input tokens include the entire replayed history; prompt caching (a later section) exists largely to soften this. Second, every model has a context window — a maximum total size for history plus reply — so very long conversations eventually need trimming or summarization strategies. Neither concern changes the basic pattern; they just mean "append forever" is a starting point, not a production strategy.
-
-## Common mistakes
-
-- **Expecting server-side memory.** There is none; if it is not in the list, the model does not know it.
-- **Forgetting to append assistant replies**, producing a history of unanswered questions.
-- **Breaking alternation** with consecutive same-role messages instead of merging.
-- **Mutating a shared list across users/sessions.** History is per-conversation state; scope it accordingly.
-- **Storing only extracted text when blocks matter.** Once tool use and images enter the picture, preserve the full content blocks, not just the text you printed.
+- If your user sends two messages before the model replies, merge them into one user message. Use multiple content blocks, or concatenated text, instead of appending twice.
+- If you want to inject information mid-conversation — a retrieved document, a tool result — put it in a user-turn payload. Tool results have their own block type, which you will cover in the tool-use section. Do not add it as a second consecutive assistant message.
+- Your list should normally end with a user message when you call `converse`, because that is the turn you want answered. Deliberately ending with a partial assistant message is the prefill technique, which you will cover in Lesson 8.
 
 ## Key takeaways
 

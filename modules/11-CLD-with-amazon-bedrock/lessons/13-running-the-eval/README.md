@@ -10,13 +10,15 @@
 - Use a placeholder score to validate orchestration before grading exists.
 - Load the saved dataset, execute the run, and inspect structured results.
 
-## From workflow diagram to code
+You have the workflow from Lesson 11 and `dataset.json` from Lesson 12. Now you'll build the code that runs cases through the prompt, with grading stubbed so you prove the plumbing first.
 
-Lesson 11 described the loop; Lesson 12 produced `dataset.json`. This lesson builds the machinery that runs cases through the prompt: merge each test case into the template, send it to CLD, collect outputs in a structured results list. Grading is intentionally stubbed — first prove the plumbing, then add judgment.
+## Building the Core Functions
 
-The pipeline separates into three functions with one responsibility each. That separation is what lets grading, parallelism, and reporting be added later without rewiring everything.
+Here's the job: merge each case into the template, send it to CLD, and collect outputs in a structured list. You'll split it into three functions, one responsibility each, so grading, parallelism, and reporting can be added later without rewiring.
 
-## `run_prompt`: one case in, one output out
+## The run_prompt Function
+
+Here's the function that runs one case:
 
 ```python
 def run_prompt(test_case: dict) -> str:
@@ -31,9 +33,11 @@ Please solve the following task:
     return chat(messages)
 ```
 
-The template is still the plain v1 from Lesson 12 — no formatting instructions — so outputs will tend to be verbose, wrapped in explanations the goal forbids. That is expected and even useful: the baseline run shows you exactly what the unaided prompt does, which is what later iterations must beat.
+This is still the plain v1 prompt from Lesson 12, with no formatting instructions, so expect verbose outputs wrapped in forbidden explanations. That's useful: the baseline shows what the unaided prompt does, which later versions must beat.
 
-## `run_test_case`: run plus grade, packaged
+## The run_test_case Function
+
+Next, wrap that call with grading and packaging:
 
 ```python
 def run_test_case(test_case: dict) -> dict:
@@ -49,9 +53,11 @@ def run_test_case(test_case: dict) -> dict:
     }
 ```
 
-The hardcoded score of 10 is a placeholder with a purpose: it lets the full pipeline execute end to end before any grader exists, so orchestration bugs surface separately from grading bugs. The returned dictionary is the unit of record — output, the case that produced it, and its score travel together, which is what makes later failure analysis possible. Never store scores detached from the inputs and outputs that earned them.
+The hardcoded 10 is a purposeful placeholder: it lets the pipeline run end to end before any grader exists, so orchestration bugs surface separately from grading bugs. The returned dictionary is your unit of record — output, case, and score travel together, enabling later failure analysis. Never store scores detached from what earned them.
 
-## `run_eval`: the orchestrator
+## The run_eval Function
+
+Finally, the orchestrator:
 
 ```python
 def run_eval(dataset: list[dict]) -> list[dict]:
@@ -62,9 +68,11 @@ def run_eval(dataset: list[dict]) -> list[dict]:
     return results
 ```
 
-Deliberately boring: a loop, an accumulator. Boring is good — the sophistication of an eval system lives in dataset quality and grading logic, not in orchestration cleverness.
+Deliberately boring: a loop and an accumulator. Boring is good — sophistication lives in dataset quality and grading, not orchestration cleverness.
 
-## Executing and inspecting
+## Running the Evaluation
+
+Load the dataset and run it:
 
 ```python
 import json
@@ -76,26 +84,31 @@ results = run_eval(dataset)
 print(json.dumps(results, indent=2))
 ```
 
-Set expectations on runtime: even on Haiku, a full dataset run takes real time — 30+ seconds for a modest set, scaling linearly with case count since calls are sequential. (Parallelizing is an optimization for later; correctness first.) The printed results are a list of records, one per case, each showing CLD's output — typically verbose at this stage — the original test case, and the placeholder score.
+Expect real runtime: even on Haiku, 30+ seconds for a modest set, scaling linearly since calls are sequential. Parallelize later; correctness first.
 
-Read a few outputs by eye at this point. Even before grading, eyeballing confirms the pipeline is sane: tasks are being merged correctly, outputs address the tasks, and the format violations you will soon grade are visible in the raw text.
+## Examining the Results
 
-## What exists now, and what is missing
+You get a list of records, one per case: CLD's output (typically verbose now), the test case, and the placeholder score.
 
-Accomplished: dataset loading, template merging, model calls, result collection — the complete skeleton of an evaluation system, and recognizably the same skeleton production eval frameworks use. Missing: any actual judgment. A constant score of 10 measures nothing, and the next two lessons replace it — first with a model grader assessing task-following quality, then with code graders checking format and syntax, then a combination of both.
+Read a few by eye. Before grading, this confirms the pipeline is sane: tasks merge correctly, outputs address them, and the format violations you'll soon grade are visible in the raw text.
 
-Two small robustness habits are worth adding even at this stage. First, wrap each case in error handling so one failed API call records an error result instead of aborting the whole run and losing every completed case. Second, print or log progress as cases complete; on a multi-minute run, silence is indistinguishable from a hang, and knowing case 40 of 60 finished tells you the pipeline is healthy.
+## What We've Accomplished
 
-Finally, keep the runner deterministic in everything except the model itself: same dataset file, same template code, same model ID, same temperature across compared runs. When a score moves, you want exactly one candidate explanation — the prompt change you made — not a tangle of incidental differences. Version-controlling the dataset and the eval code alongside the prompt makes that discipline automatic rather than aspirational.
- That discipline also makes eval results reviewable by teammates who were not present for the run.
+Here's what you have: dataset loading, template merging, model calls, result collection — the complete skeleton of an evaluation system, recognizably the one production frameworks use. What's missing is judgment; a constant 10 measures nothing. The next two lessons replace it: a model grader for task-following, code graders for format and syntax, then a combination.
 
-## Common mistakes
+Two habits are worth adding now. Wrap each case in error handling, so one failed API call records an error instead of aborting the run and losing completed cases. And log progress: on a multi-minute run, silence looks like a hang, while "case 40 of 60" tells you the pipeline is healthy.
 
-- **Building grading before plumbing**, then debugging both at once.
-- **Detaching scores from cases/outputs**, making failures uninspectable.
-- **Regenerating or editing the dataset mid-iteration** (see Lesson 12) and corrupting comparisons.
-- **Being surprised by runtime** — sequential API calls add up; budget time and cost per run, especially as datasets grow.
-- **Skipping the eyeball check** of raw outputs before trusting aggregate numbers.
+Finally, keep everything except the model deterministic across compared runs: same dataset, template, model ID, and temperature. When a score moves, you want one candidate explanation — your prompt change. Version-controlling dataset and eval code with the prompt makes that automatic and results reviewable by absent teammates.
+
+Watch out for these common mistakes:
+
+- **Building grading before plumbing.** You'll end up debugging both at once.
+- **Detaching scores from cases and outputs.** Your failures become impossible to inspect.
+- **Regenerating or editing the dataset mid-iteration.** As you saw in Lesson 12, this corrupts your comparisons.
+- **Being surprised by runtime.** Sequential API calls add up, so budget time and cost per run, especially as your dataset grows.
+- **Skipping the eyeball check.** Look at raw outputs before you trust aggregate numbers.
+
+Small pipeline, lasting habits: that is the real deliverable of this lesson.
 
 ## Key takeaways
 
@@ -107,5 +120,3 @@ Finally, keep the runner deterministic in everything except the model itself: sa
 ---
 
 [Module index](../../README.md) · Previous: [Lesson 12: Generating test datasets](../12-generating-test-datasets/README.md) · Next: [Lesson 14: Model-based grading](../14-model-based-grading/README.md)
-
-Small pipeline, lasting habits: that is the real deliverable of this lesson.

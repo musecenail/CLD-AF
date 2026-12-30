@@ -11,15 +11,17 @@
 - Build a user message, call `converse`, and extract the reply text.
 - Distinguish user messages from assistant messages.
 
-## The three ingredients
+In this lesson, you will make your first request to CLD on Amazon Bedrock. You will set up your credentials and client, choose a model identifier, and build a user message. You will then call the API and read the reply.
 
-A first Bedrock request needs exactly three things: a **client** that can talk to the Bedrock Runtime service, a **model identifier** saying which CLD model should answer, and a **user message** carrying your input. Everything else in this course is refinement of those three.
+You need exactly three things for a first request: a **client** that can talk to the Bedrock Runtime service, a **model identifier** that says which CLD model should answer, and a **user message** that carries your input. Everything else in this course refines those three pieces.
 
-## Credentials and the client
+## Setting Up the Bedrock Client
 
-The client signs every request with your AWS credentials, so credentials come first. Install the AWS CLI and configure credentials (`aws configure`), or use any of the other credential sources AWS supports — environment variables, shared config files, or an IAM role when running on AWS infrastructure. Skip this step and your first call dies with `NoCredentialsError`, which is boto3 telling you it found nothing to sign with.
+Your client signs every request with your AWS credentials, so you set up credentials first. Install the AWS CLI and configure credentials with `aws configure`. You can also use any other credential source AWS supports: environment variables, shared config files, or an IAM role when you run on AWS infrastructure.
 
-Install the SDK and create the client:
+If you skip this step, your first call fails with `NoCredentialsError`. That is boto3 telling you it found nothing to sign with. Configure the CLI or your environment before you debug anything else.
+
+Next, install the SDK and create the client:
 
 ```bash
 pip install boto3
@@ -31,31 +33,35 @@ import boto3
 bedrock = boto3.client("bedrock-runtime", region_name="us-west-2")
 ```
 
-Two details in that one line matter. The service name is `bedrock-runtime` — the data-plane service that runs inference — as opposed to `bedrock`, the control plane used for management operations like listing models. And the client is bound to a region, which leads directly to the next topic.
+Two details in that one line matter. First, the service name is `bedrock-runtime`. That is the data-plane service that runs inference. It is different from `bedrock`, the control plane you use for management operations like listing models.
 
-## Model IDs and the regional availability trap
+Second, your client is bound to a region. That leads directly to the next topic.
 
-Not every model is hosted in every AWS region. If you request a model that does not exist in the region your client points at, Bedrock returns an error saying the model does not exist — a confusing message when the model plainly exists in the catalog. The catalog shows what Bedrock offers overall; your region determines what you can actually invoke.
+## Understanding Model IDs and Regional Availability
 
-So a request that works from `us-west-2` can fail from `us-east-1` purely because of where the model is hosted, with no change to your code. Debugging this from the error text alone is miserable, which is why the course immediately introduces the fix.
+Not every model is hosted in every AWS region. If you request a model that does not exist in the region your client points at, Bedrock returns an error saying the model does not exist. That message is confusing, because the model plainly exists in the catalog.
 
-## Inference profiles: let AWS route
+Here is what is happening. The catalog shows what Bedrock offers overall. Your region determines what you can actually invoke.
 
-An **inference profile** is an identifier that stands in front of a model across several regions. When you invoke an inference profile, Bedrock routes the request to a region where the model is actually hosted, even if your client connected somewhere else. You stop tracking per-region model availability; the profile absorbs it.
+So a request that works from `us-west-2` can fail from `us-east-1` only because of where the model is hosted. Your code does not change at all. Debugging that from the error text alone is painful, which is why you need the fix in the next section.
 
-Practical points:
+## Using Inference Profiles
 
-- Find profile IDs in the Bedrock console under **Cross-region inference**, not on the model catalog page — the catalog gives model IDs, the cross-region page gives the profile IDs you should invoke.
-- Profile IDs carry a geographic prefix (for example `us.`) indicating the region group they route within.
-- This course standardizes on CLD Haiku 4.5 via the profile ID `us.anthropic.CLD-haiku-4-5-20251001-v1:0`. Keep using that model for the whole course: some newer models reject settings later lessons rely on, such as `temperature` and prefilled assistant messages, so swapping models mid-course can break exercises for reasons unrelated to your code.
+An **inference profile** is an identifier that stands in front of a model across several regions. When you invoke an inference profile, Bedrock routes your request to a region where the model is actually hosted, even if your client connected somewhere else. You stop tracking per-region model availability. The profile handles it for you.
+
+Here are the practical points to remember:
+
+- Find profile IDs in the Bedrock console under **Cross-region inference**, not on the model catalog page. The catalog gives you model IDs. The cross-region page gives you the profile IDs you should invoke. Grabbing the ID from the model catalog instead is a common mistake.
+- Profile IDs carry a geographic prefix, for example `us.`, which shows the region group they route within.
+- This course standardizes on CLD Haiku 4.5 through the profile ID `us.anthropic.CLD-haiku-4-5-20251001-v1:0`. Keep using that model for the whole course. Some newer models reject settings that later lessons rely on, such as `temperature` and prefilled assistant messages. If you swap models mid-course, exercises can break for reasons that have nothing to do with your code.
 
 ```python
 MODEL_ID = "us.anthropic.CLD-haiku-4-5-20251001-v1:0"
 ```
 
-## The shape of a user message
+## Creating User Messages
 
-Messages are dictionaries with a `role` and a `content` list of blocks:
+Messages are dictionaries with a `role` and a `content` list of blocks. Here is how you build one:
 
 ```python
 user_message = {
@@ -66,11 +72,13 @@ user_message = {
 }
 ```
 
-The content being a *list* looks like over-engineering for plain text, but it is the seam that makes multimodal input possible: one message can carry an image block and a text block side by side ("here is a screenshot — what is wrong with this UI?"). Text blocks use a `text` key; image blocks carry a format and source bytes. You pay a little verbosity now and gain a uniform structure for every input type the course adds later.
+You might wonder why `content` is a *list* when you only have plain text. The list is what makes multimodal input possible. One message can carry an image block and a text block side by side, for example: "here is a screenshot — what is wrong with this UI?"
 
-## Making the call and reading the reply
+Text blocks use a `text` key. Image blocks carry a format and source bytes. You accept a little extra verbosity now, and you get one uniform structure for every input type the course adds later.
 
-The course uses the **Converse API**, Bedrock's unified conversation interface:
+## Making the Request
+
+This course uses the **Converse API**, Bedrock's unified conversation interface. Here is how you make the call and read the reply:
 
 ```python
 response = bedrock.converse(
@@ -82,24 +90,20 @@ answer = response["output"]["message"]["content"][0]["text"]
 print(answer)
 ```
 
-The response is a rich envelope — output message, stop reason, token usage, latency metrics — but the generated text lives at a fixed address: `output → message → content[0] → text`. Content is again a list of blocks, mirroring the request side, because a reply can also contain more than text (tool-use requests, for instance, arrive as their own block type later in the course). Indexing `[0]` is fine for a plain text reply; production code should iterate blocks and handle each type it expects.
+The response is a rich envelope. It includes the output message, the stop reason, token usage, and latency metrics. But the generated text lives at a fixed address: `output → message → content[0] → text`.
 
-## User messages vs. assistant messages
+Content is again a list of blocks, just like on the request side. That is because a reply can contain more than text. Tool-use requests, for example, arrive as their own block type later in the course.
+
+Indexing `[0]` is fine for a plain text reply. In production code, iterate over the blocks and handle each type you expect. Do not treat the response as a string — always walk the envelope to the content blocks.
+
+## Understanding Message Types
 
 Only two roles appear in the `messages` list:
 
 - **User messages** (`"role": "user"`) — input you feed the model.
 - **Assistant messages** (`"role": "assistant"`) — output the model produced.
 
-Both use the identical role-plus-content-blocks structure. That symmetry is the whole trick behind conversations: the assistant message Bedrock returns can be appended to your list as-is, followed by the next user message, and the model sees a coherent dialogue. Lesson 4 builds exactly that.
-
-## Common mistakes
-
-- **No credentials configured** → `NoCredentialsError`. Configure the CLI or environment before debugging anything else.
-- **Invoking a bare model ID in the wrong region** → "model does not exist" errors. Prefer inference profile IDs from the Cross-region inference console page.
-- **Grabbing the ID from the model catalog** instead of the cross-region inference page.
-- **Swapping to a newer model mid-course** and then hitting rejections on `temperature` or assistant prefill that the lessons assume work.
-- **Treating the response as a string.** Always walk the envelope to the content blocks.
+Both use the same role-plus-content-blocks structure. That symmetry is the key to conversations. You can append the assistant message Bedrock returns to your list as-is, add the next user message after it, and the model sees a coherent dialogue. You will build exactly that in Lesson 4.
 
 ## Key takeaways
 

@@ -10,9 +10,11 @@
 - Explain the intelligence / speed / cost trade-off that separates them.
 - Pick a sensible default model for a given workload, and know when to route different parts of one application to different models.
 
-## One family, three operating points
+In this lesson, you will compare the three CLD model families: Opus, Sonnet, and Haiku. You will see how they differ on intelligence, speed, and cost, and how to choose between them. You will also see why many applications use more than one model.
 
-CLD ships as three model families — Opus, Sonnet, and Haiku — that share the same core abilities: generating and editing text, writing and reviewing code, analyzing images, reasoning over documents, and using tools. What differs is where each family sits on the trade-off curve between intelligence, latency, and price. Think of them as three operating points of the same technology rather than three unrelated products:
+CLD comes in three families — Opus, Sonnet, and Haiku. They share the same core abilities: generating and editing text, writing and reviewing code, analyzing images, reasoning over documents, and using tools.
+
+What changes from one family to the next is the balance between intelligence, latency, and price. Here is how the three compare:
 
 | Family | Cost | Latency | Where it earns its place |
 | --- | --- | --- | --- |
@@ -20,47 +22,67 @@ CLD ships as three model families — Opus, Sonnet, and Haiku — that share the
 | CLD Sonnet | Medium | Fast | Well-scoped work: coding, writing and editing, data analysis, image analysis, process automation |
 | CLD Haiku | Low | Fastest | High-volume work: code completion, content moderation, data extraction, translation, question answering |
 
-The examples throughout this course use CLD Haiku 4.5, mainly because it is fast and inexpensive to iterate with while learning the API mechanics. That choice is about the course, not a recommendation that Haiku is the right production model for every job.
+The examples in this course use CLD Haiku 4.5. That is mainly because it is fast and inexpensive while you learn the API. It does not mean Haiku is the right production model for every job.
 
-## CLD Opus: intelligence first
+## CLD Opus
 
-Opus is the most capable family. It is built for problems where the difficulty is in the thinking: decomposing an ambiguous project, planning across many steps, holding a large codebase or document set in mind, and working independently for extended stretches with little human steering. It supports reasoning modes that let it answer quickly when a request is simple and spend more compute thinking when a request is hard.
+Opus is the most capable family. You reach for it when the hard part is the thinking: breaking down an ambiguous project, planning across many steps, holding a large codebase or document set in mind, or working on its own for a long stretch with little steering from you.
 
-The price of that capability is literal: Opus costs the most per token and is the slowest of the three. The right mental model is that you are buying judgment. When a wrong answer is expensive — a flawed plan, a subtle bug introduced into a large system, a missed clause in a contract — paying more per call and waiting a bit longer is usually the cheap option overall.
+Opus also supports reasoning modes. It can answer quickly when your request is simple, and spend more compute thinking when your request is hard.
 
-## CLD Sonnet: the balanced middle
+The trade-off is cost and speed. Opus costs the most per token and is the slowest of the three.
 
-Sonnet trades a slice of Opus-level intelligence for materially better speed and cost. Its sweet spot is work that is well-scoped: the task is clear, the inputs are bounded, and success is checkable. It is notably strong at coding, including making precise edits inside complex codebases without disturbing surrounding behavior, and it generates text quickly enough for interactive use.
+Think of it this way: you are buying judgment. If a wrong answer is expensive — a flawed plan, a subtle bug in a large system, a missed clause in a contract — paying more per call and waiting a little longer is usually cheaper overall.
 
-A useful heuristic: if you can describe the task crisply and would recognize a correct result on sight, Sonnet is a strong candidate. If the task itself needs to be figured out along the way, that pushes toward Opus.
+## CLD Sonnet
 
-## CLD Haiku: speed and volume
+Sonnet gives up a little Opus-level intelligence for much better speed and cost. It works best when your task is well-scoped: the task is clear, the inputs are bounded, and you can check whether the result is correct.
 
-Haiku is optimized for responsiveness and unit cost. It fits user-facing features where a slow reply feels broken, and batch pipelines where you process very large numbers of items and per-item cost dominates: classification, moderation, extraction, translation, short Q&A, autocomplete-style completion.
+Sonnet is strong at coding, including precise edits inside complex codebases without disturbing the code around them. It also generates text quickly enough for interactive use.
 
-Haiku 4.5 also supports extended thinking with an explicit token budget, so you can ask it to deliberate on an occasional harder item. One nuance worth remembering: most newer CLD models decide on their own how much reasoning a request warrants, but Haiku 4.5 does not — if you want deeper reasoning from it, you enable thinking and set the budget yourself. In practice that makes Haiku ideal as the fast front door of an application, with thinking (or escalation to a bigger model) held in reserve.
+Here is a simple test you can use. If you can describe the task clearly and would recognize a correct result when you see it, Sonnet is a strong candidate. If the task itself has to be figured out along the way, that points you toward Opus.
 
-## Choosing a model
+## CLD Haiku
 
-Selection is mostly a question of which constraint binds hardest:
+Haiku is built for responsiveness and low unit cost. You use it for user-facing features where a slow reply feels broken. You also use it for batch work where you process very large numbers of items and cost per item matters most: classification, moderation, extraction, translation, short question answering, and autocomplete-style completion.
 
-- **Start with Opus** for most workloads, and whenever intelligence is the top priority. Defaulting to the strongest model while you are still learning what "good" looks like for your task is a sound strategy; you can optimize cost later with evidence.
+Haiku 4.5 also supports extended thinking with a token budget you set. That lets you ask it to think longer on an occasional harder item.
+
+There is one detail to remember here. Most newer CLD models decide on their own how much reasoning a request needs. Haiku 4.5 does not. If you want deeper reasoning from Haiku 4.5, you enable thinking and set the budget yourself.
+
+That makes Haiku a good fast front door for an application. You keep thinking, or escalation to a bigger model, in reserve for the items that need it. Do not assume Haiku cannot reason — it can, when you enable and budget that thinking.
+
+## Choosing the Right Model
+
+Start by asking which constraint matters most for your workload:
+
+- **Start with Opus** for most workloads, and whenever intelligence is your top priority. While you are still learning what "good" looks like for your task, defaulting to the strongest model is a sound strategy. You can optimize cost later, with evidence.
 - **Choose Haiku** when speed or volume is the binding constraint: real-time interaction, or thousands to millions of similar calls.
 - **Choose Sonnet** when the task is well-scoped and you want a balance of capability, speed, and price.
 
-Notice what is *not* in that list: there is no rule that the cheapest model that can technically produce an answer is the right one. Evaluate on task success first, then tune cost and latency — which is exactly what the prompt-evaluation section of this course teaches you to measure.
+Notice what is not on that list. There is no rule that says you should pick the cheapest model that can technically produce an answer.
 
-## Using several models in one application
+Picking by price alone is a common mistake. A cheap model that fails 20% of the time is often more expensive than a stronger model that succeeds, once you count retries, human review, and user trust.
 
-Real systems rarely standardize on a single model. A common architecture routes by sub-task:
+Evaluate on task success first. Then tune cost and latency. That is what the prompt-evaluation section of this course teaches you to measure.
+
+Also, do not freeze your choice early. Model lineups and prices change. When new versions arrive, revisit your choice using your evaluation results.
+
+## Using Multiple Models
+
+Real systems rarely use a single model for everything. A common pattern is to route by sub-task:
 
 - Haiku handles the user-facing, latency-sensitive interactions.
 - Sonnet runs the well-scoped business logic in the middle.
 - Opus takes the complex, reasoning-heavy steps.
 
-For example, a support product might use Haiku to classify and route incoming tickets, Sonnet to draft replies grounded in retrieved help articles, and Opus to investigate the small fraction of escalations that require multi-step diagnosis. Each stage gets the cheapest model that reliably clears its quality bar, and overall cost and latency stay controlled without sacrificing quality where it matters.
+For example, imagine a support product. You might use Haiku to classify and route incoming tickets, Sonnet to draft replies based on retrieved help articles, and Opus to investigate the small share of escalations that need multi-step diagnosis.
 
-In Bedrock terms, "routing" is nothing exotic: the model is just an identifier you pass on each request, so different code paths can name different models. A minimal sketch:
+Each stage gets the cheapest model that reliably clears its quality bar. Your overall cost and latency stay controlled, and you do not give up quality where it matters.
+
+Using one model everywhere is the opposite mistake. You either overpay on trivial calls or underperform on hard ones. Route by sub-task instead.
+
+In Bedrock, routing is simple. The model is just an identifier you pass on each request, so different code paths can name different models. Here is a minimal sketch:
 
 ```python
 import boto3
@@ -81,14 +103,7 @@ def ask(tier: str, prompt: str) -> str:
     return response["output"]["message"]["content"][0]["text"]
 ```
 
-Model identifiers change as new versions ship, so treat the strings above as placeholders to verify against the Bedrock console — the next lessons explain inference profiles and how to find the right ID.
-
-## Common mistakes
-
-- **Picking by price alone.** The cheapest model that fails 20% of the time is usually more expensive than a stronger model that succeeds, once retries, human review, and user trust are counted.
-- **Using one model everywhere.** A single-model design either overpays on trivial calls or underperforms on hard ones. Route by sub-task.
-- **Assuming Haiku cannot reason.** It can, with extended thinking enabled and budgeted; it just will not decide to do so on its own.
-- **Freezing the choice early.** Model lineups and prices move. Revisit the routing table when new versions land, using your evaluation results rather than vibes.
+Model identifiers change as new versions ship. Treat the strings above as placeholders and verify them against the Bedrock console. The next lessons explain inference profiles and how you find the right ID.
 
 ## Key takeaways
 

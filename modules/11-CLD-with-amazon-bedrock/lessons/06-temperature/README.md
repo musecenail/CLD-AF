@@ -11,26 +11,31 @@
 - Choose temperature ranges for factual, balanced, and creative tasks.
 - Set temperature through the Converse API's `inferenceConfig`.
 
-## How text generation actually works
+Temperature controls how much variety you get from CLD. In this lesson, you'll see how CLD builds a response one token at a time, then learn which temperature values fit which tasks. You'll also set the value yourself in code.
 
-To use temperature well, first picture what the model does when it answers. Generation proceeds in three repeating phases:
+## How CLD Generates Text
 
-1. **Tokenization** — your input is split into tokens, sub-word chunks that are the model's unit of reading and writing.
-2. **Prediction** — given everything so far, the model computes a probability for each candidate next token. After "What do you think", plausible continuations might be "about" (30%), "would" (20%), "of" / "is" / "when" (10% each), "makes" / "we" (5% each), and a long tail of unlikely options.
-3. **Sampling** — one token is selected from that distribution, appended to the text, and the cycle repeats until the response is complete.
+Here's the process to picture first. CLD doesn't produce a whole answer at once. It repeats three steps:
 
-The crucial insight is that the model never outputs "the answer" in one step; it makes thousands of small probabilistic choices. Temperature is the knob that controls how those choices are made.
+1. **Tokenization** — your input gets split into tokens. These are sub-word chunks, and they're the units CLD reads and writes.
+2. **Prediction** — CLD looks at everything so far and assigns a probability to each possible next token. After "What do you think", for example, "about" might get 30%, "would" 20%, "of", "is", and "when" 10% each, and "makes" and "we" 5% each. Many less likely options sit behind those.
+3. **Sampling** — one token gets picked from that distribution and added to the text. Then the cycle starts again.
 
-## What temperature does to the distribution
+You repeat this until the response is finished. So a long answer is really thousands of small choices, and temperature controls how each choice gets made.
 
-Temperature is a decimal between 0 and 1 in this API, acting as a creativity dial on the sampling step:
+## What Temperature Does
 
-- **Near 0**, the distribution sharpens until the single most probable token wins almost every time. At exactly 0, generation is effectively deterministic: same input, same output.
-- **Near 1**, the distribution flattens, so lower-probability tokens get a real chance of being picked. Output becomes more varied and surprising — and less predictable.
+Temperature is a decimal from 0 to 1 in this API. Think of it as a dial for how adventurous the sampling step is.
 
-Using the example distribution: at low temperature "about" takes essentially 100% and the rest vanish; at high temperature the same candidates spread out to something like 23 / 18 / 15 / 12 / 12 / 11 / 9 percent. Nothing about the model's knowledge changed — only how adventurously it samples from what it knows.
+Near 0, the distribution sharpens. The most probable token wins almost every time. At exactly 0, you effectively get deterministic output: the same input gives you the same result.
 
-## Ranges and what they suit
+Near 1, the distribution flattens. Lower-probability tokens now have a real chance of being selected. Your output gets more varied and surprising, and also less predictable.
+
+Here's what that looks like with the example above. At a low temperature, "about" takes essentially 100%, and the other candidates disappear. At a high temperature, those same candidates might spread out to roughly 23, 18, 15, 12, 12, 11, and 9 percent. CLD's knowledge hasn't changed. Only the sampling has.
+
+## Temperature Ranges and Use Cases
+
+Here's a simple way to choose. If your task has one correct answer, go low. If it has many good answers and you want novelty, go high.
 
 | Range | Character | Typical tasks |
 | --- | --- | --- |
@@ -38,11 +43,21 @@ Using the example distribution: at low temperature "about" takes essentially 100
 | 0.4–0.7 | Balanced | Summarization, educational content, problem-solving, constrained creative writing |
 | 0.8–1.0 | Varied, inventive | Brainstorming, creative writing, marketing copy, jokes |
 
-The pattern: the more a task has a *correct* answer, the lower the temperature; the more it has *many good* answers and novelty is the point, the higher. Extraction and moderation sit at the bottom because consistency is a feature — you want the same input classified the same way tomorrow. Brainstorming sits at the top because ten identical ideas are worthless.
+### Low (0.0–0.3)
 
-## Setting it in code
+Use this range when consistency matters most. Extraction and moderation belong here because you want the same input handled the same way tomorrow.
 
-Temperature lives in `inferenceConfig` on the `converse` call. Extending the running `chat` helper:
+### Medium (0.4–0.7)
+
+Use this range when you want some flexibility but still need control. Summaries, teaching material, and problem-solving usually fit here.
+
+### High (0.8–1.0)
+
+Use this range when variety is the point. Brainstorming belongs here because ten identical ideas don't help you.
+
+## Setting Temperature in Code
+
+You set temperature in `inferenceConfig` on the `converse` call. Here's the running `chat` helper with that added:
 
 ```python
 def chat(messages, system=None, temperature=1.0):
@@ -57,29 +72,31 @@ def chat(messages, system=None, temperature=1.0):
     return response["output"]["message"]["content"][0]["text"]
 ```
 
-Note the default: **1.0, maximum creativity**. If you never touch this parameter, every call samples at the most varied setting. For precision work that default is actively wrong, and many "the model is inconsistent" complaints trace back to it. Decide temperature per use case, explicitly, rather than inheriting the default by accident.
+Watch the default. It's **1.0, the most varied setting**. If you never set this parameter, every call uses it. For precision work, that default works against you, and it explains a lot of "the model is inconsistent" complaints. Pick a value for each use case instead of inheriting one by accident.
 
-## Seeing the difference
+## Temperature in Practice
 
-Ask for a one-sentence movie idea at temperature 1.0 and you might get something like a reclusive origami master whose paper creations come alive at night. Run it again and you get something entirely different — that variance is the point. At temperature 0.0 the same prompt returns a predictable, repeatable idea (a time-traveling archaeologist racing a tech billionaire is the flavor of answer that recurs), and repeated runs produce near-identical text with repeated themes. Neither setting is "better"; they are different tools. The creative setting explores, the deterministic setting reproduces.
+Here's the difference in action. Ask for a one-sentence movie idea at temperature 1.0, and you might get a reclusive origami master whose paper creations come alive at night. Run it again, and you'll get something completely different. That variance is the point.
 
-One caution about determinism: temperature 0 makes output *effectively* repeatable, which is what you want for tests, extraction, and grading — but treat it as "highly consistent" rather than a contractual guarantee of bit-identical output forever, since model versions and serving details evolve.
+At temperature 0.0, the same prompt gives you a predictable, repeatable idea. A time-traveling archaeologist racing a tech billionaire is the kind of answer that keeps coming back, and repeated runs stay near-identical, with the same themes. Neither setting is better. One explores, and the other reproduces.
 
-A practical workflow: pick a starting temperature from the table, run your evaluation set (Section 2) at that setting, and only move the dial if the scores say so. Temperature interacts with prompt design — a tightly specified prompt with examples often stays consistent even at moderate temperature, while a vague prompt wanders at any setting. Treat temperature as one variable in the system you measure, not a substitute for specifying the task well.
+One caution on determinism: temperature 0 makes output effectively repeatable, which helps with tests, extraction, and grading. Treat it as highly consistent rather than a promise of bit-identical output forever. Model versions and serving details change.
 
-## Common mistakes
+Here's a practical workflow. Start with a value from the table, run your evaluation set (Section 2) at that setting, and move the dial only if the scores tell you to. Temperature also interacts with your prompt. A tightly specified prompt with examples can stay consistent at a moderate temperature, while a vague prompt wanders at any setting. Treat temperature as one variable you measure, not as a fix for an underspecified task.
 
-- **Leaving the 1.0 default on factual pipelines**, then fighting inconsistency that a 0.0–0.2 setting would have prevented.
-- **Cranking temperature for "smarter" answers.** Temperature changes sampling, not knowledge or reasoning quality; high values on hard problems mostly add noise.
-- **Using temperature to fix a bad prompt.** If outputs are off-target at every setting, the prompt or system prompt is the problem.
-- **Forgetting newer models may reject the parameter.** As noted in Lesson 3, some newer CLD models do not accept `temperature`; the course pins Haiku 4.5 partly for this reason. Check model support before wiring the knob into production code.
+A few mistakes to avoid:
 
-## Key takeaways
+- **Leaving the 1.0 default on factual pipelines.** You then fight inconsistency that a 0.0–0.2 setting would have prevented.
+- **Raising temperature for "smarter" answers.** Temperature changes sampling, not knowledge or reasoning quality. On hard problems, high values mostly add noise.
+- **Using temperature to fix a bad prompt.** If outputs miss the target at every setting, look at your prompt or system prompt.
+- **Forgetting that newer models may reject the parameter.** As noted in Lesson 3, some newer CLD models don't accept `temperature`, and this course pins Haiku 4.5 partly for that reason. Check support before you wire the knob into production code.
 
-- Generation is tokenize → predict probabilities → sample, repeated; temperature shapes the sampling distribution.
-- Low temperature (0–0.3) for factual/extraction/coding consistency; mid (0.4–0.7) for balanced work; high (0.8–1.0) for creative variety.
-- Default is 1.0 — set it deliberately per task via `inferenceConfig`.
-- Temperature trades consistency for novelty; it does not add intelligence.
+## Key Takeaways
+
+- Generation repeats tokenize, predict probabilities, then sample. Temperature shapes that sampling distribution.
+- Use low temperature (0–0.3) for factual, extraction, and coding consistency; medium (0.4–0.7) for balanced work; and high (0.8–1.0) for creative variety.
+- The default is 1.0, so set temperature deliberately for each task through `inferenceConfig`.
+- Temperature trades consistency for novelty. It doesn't add intelligence.
 
 ---
 
