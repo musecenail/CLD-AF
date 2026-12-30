@@ -11,60 +11,88 @@ By the end of this lesson you should be able to:
 - Test resources in the inspector, including the Resources and Resource Templates sections.
 - Describe the document-mention use case that motivates resources in this project.
 
-## Resources: data, not actions
+Resources let your MCP server expose data to clients, much like GET request handlers in a typical HTTP server. Tools are for doing things; resources are for fetching information. They are perfect for the moments when you need to get data rather than perform an action.
 
-Tools are for doing things; resources are for fetching information. The closest analogy is an HTTP GET handler: a resource is a read-only endpoint identified by a URI, and when a client wants the data it sends a `ReadResourceRequest` naming that URI and receives a `ReadResourceResult` containing the content. The content can be text, JSON, or binary data, and you declare a `mime_type` so the client knows how to interpret what comes back.
+## Understanding Resources
 
-The control model is the key difference from tools. CLD decides when to call a tool. Resources are pulled by the *application* — your code decides when to read them, typically because the user did something (like mentioning a document) or because your UI needs data (like a list for autocomplete). CLD never requests a resource directly; your application fetches it and places the content into the conversation. That makes resources the right primitive for data the application should supply proactively, without spending a model turn on fetching it.
+Think of a resource as a read-only endpoint. It can return almost any kind of data — a string, JSON, a binary file, and so on. You set a `mime_type` to hint to the client what kind of data you are returning, so it knows how to interpret what comes back.
 
-## Direct versus templated resources
+Each resource is identified by a URI, a bit like a URL. When a client needs the data, it sends a `ReadResourceRequest` naming that URI, and your server replies with a `ReadResourceResult` holding the content.
 
-Resources come in two shapes:
+The control model is the key difference from tools. CLD decides when to call a tool. Resources are pulled by your application — your code decides when to read them, usually because the user did something, like mentioning a document, or because your UI needs data, like a list for autocomplete. CLD never requests a resource directly; your application fetches it and places the content into the conversation. That makes resources the right primitive for data you should supply up front, without spending a model turn on fetching it.
 
-- **Direct resources** have a fixed URI with no parameters, such as `docs://documents`. Reading it always means the same thing — here, "list every document ID."
-- **Templated resources** embed parameters in the URI, such as `docs://documents/{doc_id}`. The SDK parses the parameter values out of the requested URI and passes them to your function as keyword arguments. The placeholder names in the URI must match your function's parameter names exactly, or the binding fails.
+## Two Types of Resources
 
-Templating is what lets one resource definition serve an unbounded set of items — every document, every record, every file — addressed by ID.
+There are two main types of resources you can create:
 
-## Defining both kinds
+- **Direct Resources** — these have static URIs with no parameters, like `docs://documents`. Reading one always means the same thing — here, "list every document ID."
+- **Templated Resources** — these include parameters in their URIs, like `docs://documents/{doc_id}`, which get parsed and passed to your function.
 
-With the Python SDK, resources use a decorator much like tools:
+For a templated resource, the Python SDK pulls the parameter values out of the requested URI and passes them to your function as keyword arguments. The parameter names in the URI must match your function's parameter names exactly, or the binding fails.
+
+Templating is what lets one resource definition serve an open-ended set of items — every document, every record, every file — each addressed by its ID.
+
+## Creating Resources
+
+Here is how you implement both types, using a decorator much like the one for tools:
 
 ```python
-@mcp.resource("docs://documents", mime_type="application/json")
+@mcp.resource(
+    "docs://documents",
+    mime_type="application/json",
+)
 def list_docs() -> list[str]:
     return list(docs.keys())
 
-@mcp.resource("docs://documents/{doc_id}", mime_type="text/plain")
+@mcp.resource(
+    "docs://documents/{doc_id}",
+    mime_type="text/plain",
+)
 def fetch_doc(doc_id: str) -> str:
     if doc_id not in docs:
         raise ValueError(f"Doc with id {doc_id} not found")
     return docs[doc_id]
 ```
 
-Details worth noting:
+A few details are worth noting:
 
-- **The URI scheme is yours to choose.** `docs://` is a made-up scheme that namespaces this server's resources; clients treat the URI as an identifier, not a network address.
-- **`mime_type` is a hint to the client.** `application/json` for the ID list, `text/plain` for document contents. Clients use it to decide how to parse and present the payload.
-- **Return Python objects.** The SDK serializes return values for you — return the list, not a hand-built JSON string — which keeps resource functions as simple as tool functions.
-- **Errors work the same way.** Raising `ValueError` for an unknown ID produces a clean error result rather than empty content.
+- The URI scheme is yours to choose. `docs://` is a made-up scheme that namespaces this server's resources; clients treat the URI as an identifier, not a network address.
+- `mime_type` is a hint to the client — `application/json` for the ID list, `text/plain` for document contents. Clients use it to decide how to parse and present the payload.
+- Errors work the same way as with tools. Raising `ValueError` for an unknown ID gives a clean error result instead of empty content.
 
-Notice the overlap with the tools from earlier lessons: `fetch_doc` returns the same content as the `read_doc_contents` tool. That duplication is intentional and instructive. The tool exists so *CLD* can fetch a document mid-reasoning; the resource exists so *your application* can fetch it on the user's behalf. Same data, different controller — choosing between them is a design decision about who initiates.
+The SDK also serializes whatever you return. You do not need to convert data to JSON strings by hand — just return Python objects, like the list above, and the SDK handles the conversion. That keeps resource functions as simple as tool functions.
 
-## Testing in the inspector
+Notice the overlap with your earlier tools: `fetch_doc` returns the same content as the `read_doc_contents` tool. That duplication is intentional. The tool exists so CLD can fetch a document mid-reasoning; the resource exists so your application can fetch it on the user's behalf. Same data, different controller — choosing between them is a design decision about who initiates.
 
-Start the inspector as before (`mcp dev mcp_server.py` with uv, or the `npx` equivalent without it) and connect. Resources now populate two sections:
+## Testing Your Resources
 
-- **Resources** lists direct resources — you should see `docs://documents`.
-- **Resource Templates** lists templated ones — `docs://documents/{doc_id}`.
+You can test resources with the MCP Inspector, just as you tested tools. Start your server with:
 
-Click the direct resource to read it and confirm you get the JSON list of document IDs. For the template, supply a `doc_id` value and confirm the document text returns with its MIME type. The inspector shows the exact response structure your client will receive, so what you verify here is what your application code will parse in the next lesson. Test an invalid ID as well to see the error shape.
+```bash
+uv run mcp dev mcp_server.py
+```
 
-## The motivating use case: document mentions
+If you set up without uv, activate your Python environment and run `npx @modelcontextprotocol/inspector mcp run mcp_server.py` instead.
 
-Resources shine in chat interfaces with an "@-mention" pattern. When a user types `@`, the application needs the list of mentionable documents for autocomplete — a direct resource read, no model involvement. When the user selects one, the application fetches its contents through the templated resource and injects them into the prompt before CLD ever sees the message. CLD starts the conversation already holding the document, instead of spending its first turn calling a read tool to get it.
+Then connect in your browser. Resources now populate two sections:
 
-Generalize the pattern: whenever your application knows in advance what context CLD will need — the file the user attached, the record on screen, the configuration for this tenant — a resource lets you supply it deterministically. Tools remain for the cases where CLD must decide what to fetch based on how the conversation unfolds.
+- **Resources** — lists your direct, static resources; you should see `docs://documents`
+- **Resource Templates** — shows your templated resources, here `docs://documents/{doc_id}`
+
+Click the direct resource to read it, and confirm you get the JSON list of document IDs. For the template, supply a `doc_id` value and confirm the document text comes back with its MIME type. Test an invalid ID as well, so you can see the error shape.
+
+The inspector shows you the exact response structure your client will receive, including the MIME type and the serialized data. So what you verify here is what your application code will parse in the next lesson.
+
+## Practical Use Cases
+
+Resources are ideal for features like document mentions in a chat application. When a user types "@" to mention a document, you could:
+
+1. Use a direct resource to fetch the list of all available documents, for autocomplete — no model involvement needed
+2. Use a templated resource to fetch the contents of the document the user picks
+
+This lets you inject document content into the prompt ahead of time, before CLD ever sees the message. CLD starts the conversation already holding the document, instead of spending its first turn calling a read tool to get it.
+
+Generalize the pattern: whenever your application knows in advance what context CLD will need — the file the user attached, the record on screen, the configuration for this tenant — a resource lets you supply it deterministically. Tools remain for the cases where CLD has to decide what to fetch based on how the conversation unfolds.
 
 ## Key takeaways
 

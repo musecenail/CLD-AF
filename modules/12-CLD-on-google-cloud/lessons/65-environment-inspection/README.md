@@ -11,48 +11,67 @@ By the end of this lesson you should be able to:
 - Build inspection steps into an agent's tools and system prompt.
 - Apply the rule that every action should be followed by verification.
 
-## Acting blind
+CLD cannot see what its actions did unless you show it.
 
-An agent's actions change the world, but the model does not automatically perceive those changes. When CLD clicks a button or types into a field through a computer-use tool, the interface changes — a page navigates, a menu opens, text appears — yet from the model's seat, nothing has been observed. Did the click land? Did the form accept the input? Is the next step the one planned, or has the environment moved somewhere unexpected? Without a way to look, the agent is executing a plan against an imagined state of the world, and small divergences compound into failure.
+That sounds obvious once you say it, but it is easy to forget when you build an agent. The practice of letting CLD observe its surroundings — environment inspection — is one of the things that separates agents that recover from agents that fail silently.
 
-**Environment inspection** is the discipline of closing that loop: after acting, observe the result, compare it with intent, and only then decide the next move. It is what turns a sequence of hopeful tool calls into a self-correcting system.
+## Why Environment Inspection Matters
 
-## Inspection built into tools
+Put yourself in CLD's position while it drives a computer. It clicks a button, or types into a field, and the interface changes. Maybe a new page loaded. Maybe a menu opened. Maybe nothing happened at all.
 
-Good tool design returns observations, not just acknowledgments. Computer-use tools are the clearest example: after each click or keystroke they automatically return a screenshot of the resulting screen. CLD reads that snapshot to confirm the action's effect and to plan from the actual current state. The feedback is not an optional extra the model must remember to request; it is part of the tool's contract.
+From CLD's seat, none of that is visible by default. It does not know whether the click landed, whether the form accepted the input, or whether the next step it planned still makes sense. Without a way to look, it is running a plan against an imagined version of the world, and small mismatches compound into failure.
 
-Apply the same thinking to your own tools. A tool that edits a file should return the resulting state (or a diff), not merely "success." A tool that starts a deployment should return status the agent can poll. A tool that queries a database should return enough context — row counts, truncation notices — for the model to know whether it saw everything. Every tool result is an inspection opportunity; design results as observations the agent can reason from.
+That is why computer-use tools hand back a screenshot after every action. CLD reads that snapshot, confirms what actually happened, and plans its next move from the real current state rather than the state it expected.
 
-## Reading before writing
+Take the same idea into your own tool design. Return observations, not just acknowledgments.
 
-The file-editing version of the principle: before modifying code, read what is there. An agent adding a route to `main.py` first reads the file to learn its structure, imports, and conventions, then writes an edit that fits. Skipping the read produces the classic agent failures — duplicated definitions, broken imports, edits anchored to text that does not exist. It seems obvious, yet it is one of the most commonly overlooked steps when developers build agents, because the *developer* already knows the codebase and forgets the model does not.
+A tool that edits a file should return the resulting state, or a diff — not a bare "success." A tool that starts a deployment should return status the agent can poll. A tool that queries a database should say how many rows came back and whether the results were truncated, so CLD knows if it saw everything.
 
-Generalize: before any consequential action, inspect current state. Before updating a record, fetch it. Before posting, check what is already published. Before deleting, list what matches. The inspection call is cheap insurance against acting on stale assumptions, and it gives the model the concrete details — exact names, current values — that make the subsequent action precise.
+Every tool result is a chance for CLD to inspect. Design those results as observations it can reason from, and the feedback loop closes itself instead of depending on CLD remembering to ask.
 
-## Inspection in a complex workflow
+## Reading Before Writing
 
-Return to the video-creation agent. Generating and posting a video has many places to go quietly wrong, and each has a corresponding inspection:
+The same principle shows up in file work, in a form you have probably already seen.
 
-- After generating content, verify output quality and timing rather than assuming the render succeeded.
-- Check that audio and visuals align — narration landing on the right scenes.
-- Before uploading, confirm file size and format meet the platform's requirements.
+Before CLD changes code, it needs to know what is already there. So it reads the file first. Adding a route to `main.py`, for example, starts with reading `main.py` to learn its structure, its imports, and its conventions. Only then does it write an edit that fits.
+
+Skip the read and you get the classic agent failures: a function defined twice, imports broken, an edit anchored to text that does not exist. It seems too obvious to mention, yet developers overlook it constantly — usually because *you* already know the codebase, and you forget that CLD does not.
+
+Generalize the habit. Before any consequential action, inspect the current state. Before updating a record, fetch it. Before posting, check what is already published. Before deleting, list what matches.
+
+The inspection call is cheap insurance against acting on stale assumptions. It also gives CLD the concrete details — exact names, current values — that make the action that follows precise instead of approximate.
+
+## Practical Applications
+
+Inspection matters most when the workflow is long and has many places to go quietly wrong. The video-creation agent is a good example. As it generates a video and posts it, there is a check worth making at every stage:
+
+- Generate the content with its various tools.
+- Verify the output quality and timing, rather than assuming the render succeeded.
+- Check that the audio and the visuals line up, so the narration lands on the right scenes.
+- Confirm the file size and format meet the platform's requirements before uploading.
 - After posting, confirm the post actually exists and is visible.
 
-None of these checks require new capabilities; they require the agent to *look* at what it made. An agent that generates, inspects, and fixes is dramatically more reliable than one that generates and hopes, even with identical generation tools.
+None of those checks needs a new capability. They just need the agent to look at what it made.
 
-## Prompting for inspection
+That is the difference in practice. An agent that generates, inspects, and fixes is far more reliable than one that generates and hopes — even when both have exactly the same generation tools.
 
-You can steer inspection behavior through the system prompt, naming concrete verification techniques for your domain. For the video agent, instructions in that spirit might direct CLD to:
+## System Prompts for Inspection
 
-- Run a speech-to-text tool (such as whisper.cpp via bash) to produce timestamped captions and verify dialogue placement against the visuals.
+You can also steer this behavior from the system prompt. Name concrete verification techniques for your domain, rather than telling CLD in general terms to be careful.
+
+For the video agent, instructions in that spirit might direct CLD to:
+
+- Run a speech-to-text tool such as whisper.cpp through `bash` to produce timestamped captions, then check the dialogue placement against the visuals.
 - Extract frames from the finished video at regular intervals with FFmpeg and examine them for visual quality.
 - Check file sizes and formats before attempting any upload.
 
-Note the form: specific tools, specific checks, tied to specific failure modes. Generic exhortations to "be careful" do little; a named inspection step the model can execute does a lot. Pair the prompt guidance with tools that make inspection easy — if checking requires five awkward calls, the agent will skip it under pressure; if it is one obvious call, it will not.
+Notice the form. Each instruction names a specific tool, a specific check, and the failure it is meant to catch. A generic plea to "be careful" gives CLD nothing to execute. A named inspection step does.
 
-## The rule
+Pair that guidance with tools that make checking easy. If verifying takes five awkward calls, the agent will skip it under pressure. If it is one obvious call, it will not.
 
-Every action an agent takes should be followed by some form of verification that the desired outcome was achieved. Build that loop into tool results, into read-before-write habits, and into system-prompt instructions with concrete techniques. Agents built this way catch their own errors early, recover from unexpected results gracefully, and earn the autonomy the previous lesson described. Agents without it are open-loop systems, and open-loop systems fail silently.
+Build inspection in this way and you get an agent that catches its own errors early and handles unexpected results gracefully, instead of pressing on regardless.
+
+So keep the rule in front of you as you design: every action your agent takes should be followed by some form of verification that the outcome you wanted actually happened. Build that loop into your tool results, into read-before-write habits, and into system-prompt instructions with concrete techniques. Agents built this way earn the autonomy the previous lesson described. Agents without it are open-loop systems, and open-loop systems fail silently.
 
 ## Key takeaways
 

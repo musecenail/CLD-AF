@@ -11,31 +11,56 @@ By the end of this lesson you should be able to:
 - Implement the two-step categorize-then-generate flow.
 - Judge when routing beats a single generic prompt.
 
-## The one-size-fits-all problem
+When you build Al applications, you will quickly find that not every request deserves the same treatment. Routing handles that: sort the request first, then send it down a pipeline built for that kind of request.
 
-Different kinds of requests deserve different treatment, and a single generic prompt serves all of them mediocrely. Take the social-media script generator from the chaining lesson. A user topic of "programming" calls for an educational script: clear definitions, worked examples, structured explanation. A topic of "surfing" calls for entertainment: hooks, energy, contemporary language, no technical definitions. One prompt stretched across both produces scripts that are neither rigorous nor fun — the prompt's instructions average out, and so does the output.
+## The Problem with One-Size-Fits-All Prompts
 
-The fix is not a cleverer mega-prompt. It is recognizing that the application handles several distinct jobs and giving each job its own pipeline, with a router deciding which job a given input is.
+Go back to the video tool from the chaining lesson. A user types in a topic, and your app turns it into a script.
 
-## Categories and specialized prompts
+Now compare two topics. If the user enters "programming," you want a teaching script: terms defined clearly, examples worked through, ideas explained in a sensible order. If the user enters "surfing," you want almost the opposite: a strong hook, plenty of energy, current language, and no technical definitions slowing things down.
 
-Start by enumerating the kinds of content your application actually handles. For video scripts, a workable set might be: entertainment, educational, comedy, personal vlog, reviews, storytelling. Two properties make a category set good: the categories are **meaningfully different** in how they should be processed, and the set is **small enough to maintain** — roughly three to ten. Fewer and you are back to generic; more and prompts proliferate faster than you can evaluate them.
+Try to serve both with one generic prompt and you get something in between. The instructions average out, and so does the output. The programming script is not rigorous enough, and the surfing script is not fun enough.
 
-For each category, write a prompt that captures its tone and structure. In your own words, the contrast looks like:
+The answer is not a cleverer mega-prompt. It is to admit that your app does several distinct jobs, give each job its own pipeline, and let a router decide which job a given input belongs to.
 
-- **Educational:** build a clear script that turns a complex topic into digestible insights, using relatable examples and questions that make the viewer think.
-- **Entertainment:** build a high-energy script with strong opening hooks and current cultural references, balancing fun with genuine insider knowledge.
+## Setting Up Content Categories
 
-These prompts can differ in more than wording. Each pipeline may use different tools, different data sources, different output formats, even different models — a cheap fast model for simple categories, a stronger one where quality matters most.
+Start by listing the kinds of content your app actually has to handle. For video scripts, a reasonable set might be:
 
-## The two-step flow
+- Entertainment
+- Educational
+- Comedy
+- Personal vlog
+- Reviews
+- Storytelling
 
-Routing runs in two calls:
+Two things make a category set work. Categories must be genuinely different in how they are handled — if two would use nearly the same prompt, they are really one. And the set must stay maintainable, around three to ten: fewer drifts back toward generic, more leaves you with prompts you cannot properly evaluate.
 
-1. **Categorize.** Send the user's input to CLD with a classification prompt listing your categories and asking for exactly one. "Python functions" comes back as *Educational*. Make this call cheap and constrained: structured output or a forced choice among the category names, so your code can branch on it reliably. Include a fallback category for inputs that fit nothing, and decide what happens then — a generic pipeline, or a clarifying question to the user.
-2. **Process.** Forward the input to the selected category's pipeline — its specialized prompt, tools, and steps — and generate the actual content.
+## Creating Specialized Prompts
 
-Architecturally: user input enters, the router categorizes, the input goes to **exactly one** specialized pipeline, and each pipeline is a self-contained workflow. That "exactly one" is what distinguishes routing from parallelization, where every branch runs. Routing spends compute only on the path taken.
+Now write a prompt for each category, one that captures its tone and structure.
+
+An educational prompt, in your own words, might ask CLD to turn a hard topic into clear, digestible points, using everyday examples and questions that get the viewer thinking. An entertainment prompt would ask instead for pace and energy, a hook in the opening seconds, recognizable references, and enough insider detail to feel credible. Side by side, they pull in opposite directions — which is why one prompt cannot do both jobs.
+
+Prompts are only the start. Pipelines can also differ in tools, data sources, output format, and even model: a small, fast model for simple categories, a stronger one where quality matters most.
+
+## The Two-Step Process
+
+Routing takes two separate calls to CLD.
+
+### Step 1: Categorization
+
+Send the user's input to CLD with a classification prompt that lists your categories and asks for exactly one of them.
+
+So a topic like "Python functions" comes back labeled Educational. Your code then knows where to send it.
+
+Keep this call cheap and constrained. Ask for structured output, or force a choice among your category names, so your code can branch on the answer without parsing free text. Also plan for the input that fits nothing: add a fallback category, and decide in advance whether that means a generic pipeline or a clarifying question back to the user.
+
+### Step 2: Specialized Processing
+
+Take the category you got back and run the matching pipeline. That pipeline brings its own prompt, tools, and steps, and it generates the actual content.
+
+In code, the shape is simple:
 
 ```python
 category = await categorize(topic)          # one constrained call
@@ -43,20 +68,44 @@ pipeline = PIPELINES.get(category, PIPELINES["general"])
 script = await pipeline.generate(topic)     # specialized prompt/tools
 ```
 
-## Benefits
+## Routing Workflow Architecture
 
-- **Output quality.** Each category's prompt is designed for that job alone, with no compromises for other categories.
-- **Specialized tooling.** Pipelines can call different APIs, query different databases, or run different validation.
-- **Scalable design.** Adding a category means adding a pipeline and a router label; existing pipelines are untouched.
-- **Cost efficiency.** Only the needed processing runs, and the router call itself can use a small, fast model.
+Put together, the pattern looks like this:
 
-## Costs and failure modes
+1. The user provides input.
+2. A router — usually CLD — categorizes the request.
+3. The input goes to exactly one specialized pipeline.
+4. Each pipeline has its own workflow, prompts, and tools.
 
-The router is a new point of failure: misclassification sends work down the wrong pipeline, producing confidently wrong-flavored output. Mitigate by evaluating the classifier on representative inputs, making category definitions crisp with examples, and logging routing decisions so errors are visible. Ambiguous inputs are inevitable — decide whether your product prefers a best guess, a fallback pipeline, or asking the user. Also count maintenance honestly: six pipelines are six prompts to evaluate whenever models change. Routing pays when categories are genuinely distinct and traffic justifies the upkeep.
+That "exactly one" is what separates routing from parallelization, where every branch runs. Routing only spends compute on the path actually taken.
 
-## When to use routing
+You are not only routing between prompts, either. You can route between models, tools, data sources, latency budgets, and human-review queues: billing questions to a pipeline with account tools, technical questions to one with documentation search, an angry customer straight to a person. The router's job stays the same, but the value grows as pipelines differ in capability, not just wording. So ask what each pipeline would do differently in tools and data, not only in tone.
 
-Choose it when your application handles distinctly different request types, those types need different processing, you can define a handful of meaningful categories, and quality matters more than implementation simplicity. Support-ticket triage, document processing by type, and content generation by genre are canonical fits. If every request is fundamentally the same job with different parameters, a single well-built prompt — possibly chained — is the better tool.
+Be honest about the new failure mode, though: a misclassified request produces confidently wrong-flavored output. Evaluate the classifier on representative inputs, write crisp definitions with examples, and log routing decisions so mistakes are visible. For ambiguous inputs, decide whether your product prefers a best guess, a fallback, or asking the user.
+
+## Key Benefits
+
+- **Better output quality** — each prompt is written for one job, with no compromises for the others.
+- **Specialized tools** — pipelines can call different APIs, query different databases, or run different validation.
+- **Scalable design** — adding a category means adding a pipeline and a router label; the existing pipelines stay untouched.
+- **Cost efficiency** — only the processing you need actually runs, and the router itself can use a small, fast model.
+
+Count the maintenance cost honestly, too. Six pipelines are six prompts to re-evaluate whenever models change. Routing pays when the categories are truly distinct and your traffic justifies the upkeep.
+
+## When to Use Routing
+
+Routing works best when:
+
+- Your app handles request types that are clearly different from each other.
+- Those types need genuinely different processing.
+- You can name a handful of meaningful categories — roughly three to ten.
+- Output quality matters more to you than keeping the implementation simple.
+
+Support-ticket triage, document processing by type, and content generation by genre are all natural fits.
+
+If every request is really the same job with different parameters, skip routing. A single well-built prompt, possibly chained, will serve you better.
+
+Building several pipelines is more work up front, but real categories justify it.
 
 ## Key takeaways
 
@@ -64,10 +113,6 @@ Choose it when your application handles distinctly different request types, thos
 - Define three to ten meaningfully different categories; write a dedicated prompt (and possibly tools/model) per category.
 - Implement as two calls: constrained classification, then specialized generation, with a fallback for misfits.
 - Benefits are quality, specialization, scalability, and cost; the price is router accuracy and per-pipeline maintenance.
-
-## Routing beyond prompts
-
-Although this lesson routes to different prompts, the same architecture routes to different everything: models, tools, data sources, latency budgets, and human-review queues. A support system might route billing questions to a pipeline with account tools, technical questions to one with documentation search, and angry customers to a human. The router's job is unchanged — classify, then dispatch to exactly one path — but the value compounds as pipelines diverge in capability, not just wording. When you design categories, ask what each pipeline would do differently in tools and data, not only in tone.
 
 ---
 

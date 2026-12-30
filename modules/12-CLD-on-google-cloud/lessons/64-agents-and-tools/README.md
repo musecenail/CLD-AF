@@ -11,42 +11,71 @@ By the end of this lesson you should be able to:
 - Argue for reasonably abstract tools over hyper-specialized ones, with CLD Code as evidence.
 - Design a tool set for an example agent at the right level of abstraction.
 
-## From fixed paths to goals
+Agents are a change of direction from the workflows you have seen so far. A workflow is at its best when you already know the steps; an agent, when you do not. Instead of encoding a sequence, you hand CLD a goal and a set of tools, and let it work out how to combine those tools to get there — planning, acting, looking at what happened, and adjusting.
 
-Workflows shine when the steps are known. Agents shine when they are not. Instead of encoding a sequence, you give CLD a goal and a set of tools, and it works out how to combine those tools to reach the objective — planning, acting, observing results, and adapting as it goes.
+That is attractive for a simple reason. You build the agent once, check that it behaves reasonably, and then point it at a wide range of tasks you never listed in advance. The trade-offs are real — reliability is harder to guarantee when the path is improvised, and cost depends on how many steps the model decides to take — and the final lesson takes them up directly. Here, focus on the design choice that most decides whether an agent works at all: its tools.
 
-The attraction is leverage: build the agent once, verify it behaves reasonably, and deploy it against a wide variety of tasks you did not enumerate in advance. The costs are real and get their own treatment in the final lesson — reliability is harder to guarantee when the path is improvised, and cost varies with how many steps the model takes. This lesson focuses on the design lever that most determines whether an agent succeeds: its tools.
+## How Tools Make the Agent
 
-## Simple tools, unexpected combinations
+The power of an agent is not any single tool. It is the way simple tools combine in ways you did not spell out.
 
-Consider three small datetime tools: `get_current_datetime` (what time is it now), `add_duration_to_datetime` (shift a date by an interval), and `set_reminder` (create a reminder at a given time). Individually trivial; combined by the model, they cover a surprising range:
+Take three small datetime tools from earlier in the course:
 
-- "What's the time?" → one call to `get_current_datetime`.
-- "What day of the week is it in 11 days?" → get the current date, then add eleven days.
-- "Remind me to go to the gym next Wednesday" → get today, compute next Wednesday, set the reminder — all three tools in sequence.
-- "Set a reminder for March 21, 2030 at 8 AM" → `set_reminder` alone; no computation needed.
-- "When does my 90-day warranty expire?" → CLD recognizes missing information, asks when the warranty started, then adds ninety days to the answer.
+- `get_current_datetime` — tells you the current date and time.
+- `add_duration_to_datetime` — shifts a date by some interval.
+- `set_reminder` — creates a reminder for a given time.
 
-That last case is quietly the most agentic: the model identified an underspecified goal, gathered the missing input from the user, and only then acted. No workflow branch anticipated that exact exchange; it emerged from a goal, three composable tools, and a model that can plan.
+On their own, none of them does much. Together, in CLD's hands, they cover a surprising range of requests:
 
-## The abstraction principle
+- "What's the time?" One call to `get_current_datetime`, and you are done.
+- "What day of the week is it in 11 days?" Get today's date first, then add eleven days to it.
+- "Remind me to go to the gym next Wednesday." Now all three tools come into play: find today, work out which date next Wednesday is, then set the reminder.
+- "Set a reminder for March 21, 2030 at 8 AM." Just `set_reminder`. There is nothing to compute, so CLD skips straight to it.
 
-The lesson's central claim: **give agents reasonably abstract tools, not hyper-specialized ones.** CLD Code is the Exhibit A. Its tool set is generic — run shell commands, find files by pattern, search file contents, read, write, and edit files, fetch URLs. Conspicuously absent are specialized tools like "refactor," "run tests," or "install dependencies." Yet it does all of those things, by composition: to install dependencies it reads the project configuration to learn the setup, then runs the appropriate install command through the shell.
+CLD can also tell when it is missing something. Ask "When does my 90-day warranty expire?" and it cannot answer yet, because it does not know when the warranty started. So it asks you, takes your answer, and adds ninety days to it.
 
-Hyper-specialized tools feel helpful but constrain the agent to the futures you imagined. Every specialized tool is a bet that a specific operation will be needed in a specific shape; abstract tools make no such bet and compose into operations you never foresaw. The right level is "general enough to be useful in many contexts, specific enough to accomplish meaningful work" — a file editor, not a byte-flipper and not a migration generator.
+That last case is quietly the most agentic of the lot. CLD spotted that the goal was underspecified, gathered the missing input from you, and only then acted. No workflow branch anticipated that exact exchange. It fell out of a goal, three composable tools, and a model that can plan.
 
-There are limits to abstraction, of course. A single `bash` tool is maximally general and maximally dangerous; guardrails, permissions, and sandboxing are how real agents reconcile power with safety. And some operations genuinely deserve dedicated tools — when correctness demands a constrained interface, when an action is irreversible and needs structured confirmation, or when a specialized tool encodes hard-won reliability. The principle is a default, not a dogma: start abstract, specialize where evidence demands.
+## Tools Should Be Abstract
 
-## Designing a tool set: the video agent
+Here is the central idea of this lesson: give your agent reasonably abstract tools, not hyper-specialized ones.
 
-Apply the principle to a social-media video agent. An effective, abstract tool set:
+CLD Code is the clearest example you can look at. Its tools are generic:
 
-- `bash` — general execution, which among other things reaches FFmpeg for stitching images and audio into video.
+- `bash` — run shell commands.
+- `glob` — find files by pattern.
+- `grep` — search inside files.
+- `read` — read a file.
+- `write` — create a file.
+- `edit` — change a file.
+- `webfetch` — fetch a URL.
+
+Now notice what is missing. There is no "refactor" tool. No "run tests" tool. No "install dependencies" tool. And yet CLD Code does all of those things, by composing the basics. To install dependencies, for instance, it reads the project configuration to learn how the project is set up, then runs the right install command through `bash`.
+
+Specialized tools feel helpful, but they quietly box the agent in. Every one of them is a bet that a particular operation will be needed in a particular shape. Abstract tools make no such bet, so they compose into operations you never foresaw.
+
+Aim for the middle. A tool should be general enough to be useful in many situations, and specific enough to do meaningful work. A file editor hits that mark. A byte-flipper is too small to matter, and a migration generator is too narrow to reuse.
+
+There are limits, of course. A single `bash` tool is as general as it gets, and also as dangerous as it gets. That is why real agents pair abstract tools with guardrails: scope credentials to the minimum each tool needs, sandbox shell execution, ask for confirmation before anything irreversible, and cap the number of steps and the spend per task. Log every tool call with its arguments, too, so you have an audit trail for a path nobody planned in advance.
+
+And some operations really do deserve a dedicated tool — when correctness needs a constrained interface, when an action cannot be undone and needs structured confirmation, or when a specialized tool encodes hard-won reliability. Treat abstraction as your default, not a dogma. Start abstract, and specialize where the evidence tells you to.
+
+## Best Practice: Provide Reasonably Abstract Tools
+
+Apply that thinking to a social media video agent. A good tool set looks like this:
+
+- `bash` — general execution, which among other things reaches FFmpeg for stitching images and audio into a video.
 - `generate_image` — create an image from a text prompt.
-- `text_to_speech` — convert a script to narration audio.
-- `post_media` — publish finished content.
+- `text_to_speech` — turn a script into narration audio.
+- `post_media` — publish the finished content.
 
-Four tools, none of them "make a video." Yet the agent can execute "create and post a video on Python programming" end to end — script, images, narration, assembly, publishing — sequencing the tools itself. It can also collaborate: if the user wants to approve an initial image first, the agent generates a sample, shows it, waits for confirmation, and proceeds. Same tools, different interaction shape, chosen at runtime in response to the user. That emergent flexibility is exactly what abstract tools buy, and what a rigid workflow or a shelf of specialized tools would struggle to match.
+Four tools, and none of them is "make a video." Yet the agent can handle "Create and post a video on Python programming" end to end: script, images, narration, assembly, publishing, sequenced by CLD itself.
+
+The same tools also support a very different interaction. Suppose you want to approve an initial image before anything else happens. The agent generates a sample, shows it to you, waits for your go-ahead, and only then builds the video.
+
+Same tools, two shapes of interaction, chosen at runtime in response to what you asked for. That flexibility is exactly what the right level of abstraction buys you, and it is what a rigid workflow — or a shelf of narrow, specialized tools — would struggle to match.
+
+So when you design a tool set, ask of each tool: could CLD combine this with the others to do something I have not thought of? If the answer is yes, you are probably at the right level.
 
 ## Key takeaways
 
@@ -54,10 +83,6 @@ Four tools, none of them "make a video." Yet the agent can execute "create and p
 - Simple, composable tools combine into coverage far beyond their individual purposes, including recognizing missing information.
 - Prefer reasonably abstract tools — CLD Code's generic set is the model — and specialize only where safety or reliability demands.
 - The right abstraction level yields emergent flexibility: full automation or step-by-step collaboration from the same tool set.
-
-## Guardrails for abstract tools
-
-Abstract tools concentrate power, so pair them with controls proportional to their reach. Scope credentials to the minimum each tool needs, sandbox shell execution, require confirmation for irreversible actions, and cap the agent's step count and spend per task. Logging every tool call with its arguments gives you the audit trail that improvised paths otherwise lack. None of this contradicts the abstraction principle; it is what makes abstract tools safe to deploy. Design the tool set and its guardrails together, as one surface, rather than bolting restrictions on after an incident.
 
 ---
 

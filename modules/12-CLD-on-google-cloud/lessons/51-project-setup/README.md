@@ -10,70 +10,90 @@ By the end of this lesson you should be able to:
 - Explain why the project builds both a client and a server even though real projects usually build one.
 - Set up the starter project, configure credentials, install dependencies, and verify the basic chatbot runs.
 
-## What you are building
+We're going to build a chatbot you run from the command line. It shows how an MCP client and an MCP server work together, and building it gives you hands-on practice with both sides of the architecture.
 
-The rest of this section is a build-along project: a command-line chatbot that lets a user work with a small collection of documents through natural language. It has two components that you will implement across the coming lessons:
+## What We're Building
 
-- **An MCP client**, embedded in the chatbot application, which handles the conversation with the user, talks to CLD, and speaks the MCP protocol.
-- **An MCP server**, which owns the documents and exposes them to CLD through tools.
+Your chatbot lets a user work with a small collection of documents just by talking to it in plain language. It has two main parts, and you will build both across the coming lessons:
 
-The server offers CLD two tools: one to read a document's contents and one to update them. The documents themselves live in memory to keep the project focused on MCP mechanics rather than storage — a handful of pretend files with names like `document.pdf`, `spreadsheet.xlsx`, `report.txt`, and `spec.md`. When a user asks the chatbot to summarize the report or fix a paragraph in the spec, CLD decides which tool to call, the client forwards the call, and the server performs the read or edit.
+- An MCP client, inside the chatbot application, that handles the conversation with the user, talks to CLD, and speaks the MCP protocol
+- An MCP server that owns the documents and gives CLD tools for working with them
 
-This is a deliberately small system, but it exercises the full loop from the previous lesson: discovery, tool selection by the model, execution through the client/server pair, and results flowing back into the conversation. Later lessons extend the same project with resources and prompts, so the codebase you set up now carries through the whole section.
+The server exposes two tools to CLD:
 
-## An architecture note worth internalizing
+- A tool to read a document's contents
+- A tool to update a document's contents
 
-In production work you almost always build **one side** of this pair:
+To keep the focus on MCP rather than storage, the documents live in memory. They are pretend files with names like `document.pdf`, `spreadsheet.xlsx`, `report.txt`, and `spec.md`.
 
-- Build **only a server** when you want to expose your service's capabilities to Al applications that other people write. Your server is the product; clients you will never see connect to it.
-- Build **only a client** when your application needs capabilities that existing servers already provide. You consume other developers' servers rather than writing your own.
+So when a user asks the chatbot to summarize the report or fix a paragraph in the spec, CLD picks the tool, the client forwards the call, and the server does the read or the edit. It is a small system on purpose, but it runs the full loop from the previous lesson: discovery, tool selection by the model, execution through the client and server, and results flowing back into the conversation. Later lessons extend this same project with resources and prompts, so the code you set up now carries you through the whole section.
 
-Building both, as this project does, is an educational choice: implementing each side yourself is the fastest way to understand how they communicate, what each side is responsible for, and where the protocol boundary sits. Keep that framing in mind as you write code — in a real deployment these two components would typically live in different codebases, owned by different teams, versioned independently, and connected by configuration rather than by being developed side by side.
+## Important Architecture Note
 
-## Setting up the starter project
+In a real project, you usually build one side of this pair, not both. You might build:
 
-The lesson provides a downloadable starter archive (`cli_project.zip`) plus a completed version for checking your work. The setup sequence is:
+- Just an MCP server, to expose what your service can do to Al applications that other people write. Your server is the product, and clients you never see connect to it.
+- Just an MCP client, to connect your application to servers other developers have already built, instead of writing your own.
 
-1. **Download and extract** the starter project into your development directory and open the folder in your editor.
-2. **Read the included README** — it carries the authoritative setup steps for the exact code you downloaded.
-3. **Configure credentials.** The project reads its API key from a `.env` file in the project root:
+Here you build both purely to learn. Implementing each side yourself is the quickest way to see how they communicate, what each side is responsible for, and where the protocol boundary sits.
 
-   ```bash
-   ANTHROPIC_API_KEY=your-key-here
-   ```
+Keep that in mind as you write code. In a real deployment, these two components would usually live in different codebases, owned by different teams, versioned independently, and joined by configuration — not developed side by side like this.
 
-   Treat that file as a secret: keep it out of version control (confirm `.env` is in `.gitignore`) and never paste its contents into prompts, issues, or logs.
+## Project Setup
 
-4. **Install dependencies**, with `uv` recommended or plain `pip` as the alternative:
+Download `cli_project.zip` from the Downloads section at the end of the lesson. Extract it into the directory where you like to work, and open the project folder in your code editor.
 
-   ```bash
-   # Recommended: uv manages the environment for you
-   uv sync
+There is also a completed version of the project for checking your work. Keep that archive closed until you have tried each step yourself — comparing afterwards is where the learning sticks.
 
-   # Or with pip into your own virtual environment
-   pip install -r requirements.txt
-   ```
+## Configuration
 
-5. **Run the chatbot:**
+The project comes with a README.md that has the detailed setup steps for the exact code you downloaded, so read it first. In short, you need to:
 
-   ```bash
-   uv run main.py      # with uv
-   python main.py      # with standard Python
-   ```
+1. Add your Anthropic API key to the `.env` file
+2. Install dependencies with uv (recommended) or pip
 
-6. **Smoke-test it.** At the chat prompt, ask something trivial like "what's 1+1?" A correct reply confirms credentials, dependencies, and the basic conversation loop all work before you add MCP machinery on top.
+Your `.env` file should contain:
 
-## What the starter already gives you
+```bash
+ANTHROPIC_API_KEY=your-key-here
+```
 
-The starter is not an empty folder: basic chat with CLD already works, including the conversation loop you built earlier in the course. What it does not yet have is everything MCP — no server, no document tools, no client connection. That division is intentional. Each following lesson adds one layer: defining tools on the server, inspecting them, implementing the client, then resources and prompts. If the smoke test fails, fix it now; debugging credential or environment problems later, with protocol code in the mix, is much harder to untangle.
+Treat that file as a secret. Keep it out of version control — check that `.env` is listed in `.gitignore` — and never paste its contents into prompts, issues, or logs.
 
-A note on credentials in this course context: the shared starter project is configured with an Anthropic API key in `.env`. When you adapt the project to run CLD through Vertex Al, the client-side model calls change (Google Cloud project, region, and application default credentials, as covered in the first section), while the MCP server and its document tools stay exactly the same — a practical demonstration of the transport- and provider-independence discussed earlier.
+For dependencies, uv manages the environment for you:
 
-## Working habits for the section
+```bash
+# Recommended: uv manages the environment for you
+uv sync
 
-- Keep the completed-project archive closed until you have attempted each step; comparing afterwards is where the learning consolidates.
-- Run the chatbot after every lesson, not just at the end, so regressions are attributable to the last change.
-- Watch which side of the boundary each new file belongs to. If a piece of code knows about documents, it belongs to the server; if it knows about the user or the conversation, it belongs to the client application.
+# Or with pip into your own virtual environment
+pip install -r requirements.txt
+```
+
+One note on credentials in this course: the shared starter is set up with an Anthropic API key in `.env`. If you later adapt the project to run CLD through Vertex Al, only the client-side model calls change — Google Cloud project, region, and application default credentials, as you covered in the first section. The MCP server and its document tools stay exactly the same. That is the transport and provider independence from the last lesson, in practice.
+
+## Running the Project
+
+Once setup is done, go to your project directory in the terminal and run:
+
+```bash
+# If using uv (recommended)
+uv run main.py
+
+# If using standard Python
+python main.py
+```
+
+You should see a chat prompt. Test it with a simple question like "what's 1+1?" A correct reply tells you your credentials, dependencies, and basic conversation loop all work before you add any MCP machinery on top.
+
+The starter already includes basic chat with CLD, including the conversation loop from earlier in the course. What it does not have yet is anything MCP — no server, no document tools, no client connection. That split is deliberate. Each following lesson adds one layer: defining tools on the server, inspecting them, implementing the client, then resources and prompts.
+
+If the smoke test fails, fix it now. Untangling a credential or environment problem later, with protocol code in the mix, is much harder. And as you go, run the chatbot after every lesson, not just at the end, so any breakage points at the last change you made. Watch which side of the boundary each new file belongs to, too: if code knows about documents, it belongs to the server; if it knows about the user or the conversation, it belongs to the client application.
+
+## Downloads
+
+- **Starter project (`cli_project.zip`)** — the chatbot project you build on for the rest of this section.
+- **Completed project (`cli_project_COMPLETE.zip`)** — the finished version, for checking your work.
 
 ## Key takeaways
 

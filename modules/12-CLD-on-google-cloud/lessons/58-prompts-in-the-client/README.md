@@ -11,21 +11,23 @@ By the end of this lesson you should be able to:
 - Invoke a prompt as a slash command in the CLI and trace what happens next.
 - Describe the separation between prompt logic on the server and execution in the client.
 
-## Completing the client
+The last step in building your MCP client is prompt support. You will list the prompts the server offers, then fetch a specific one with its variables filled in. Your wrapper already handles tools (list and call) and resources (read); prompts follow the same discover-then-invoke pattern, so the UI can present commands first and fetch one when the user picks it.
 
-The client wrapper now handles tools (list and call) and resources (read). Prompts are the last primitive to wire up, and they follow the same discover-then-invoke pattern: list what the server offers so the UI can present commands, then fetch a specific prompt with argument values when the user picks one.
+## Implementing List Prompts
 
-## Listing prompts
+The `list_prompts` method is straightforward. Call the session's method and return the prompts it gives back:
 
 ```python
-async def list_prompts(self):
+async def list_prompts(self) -> list[types.Prompt]:
     result = await self.session().list_prompts()
     return result.prompts
 ```
 
-As with `list_tools`, the wrapper unwraps the result and returns the prompts themselves — each with its name, description, and declared arguments. The CLI uses this list to populate its slash-command menu: type `/` and the available prompts appear as commands, with descriptions to help the user choose. Discovery-driven UI is the payoff of the protocol design; add a prompt to the server and it shows up in the client with no client code change.
+As with `list_tools`, you unwrap the result and hand back the prompts themselves, each with its name, description, and declared arguments. The CLI uses that list to build its slash-command menu: type `/` and the available prompts appear as commands, with descriptions to help you choose. This discovery-driven UI is the payoff of the protocol design. Add a prompt to the server and it shows up in the client with no client code change.
 
-## Getting a prompt with arguments
+## Getting Individual Prompts
+
+The `get_prompt` method is more interesting, because it handles argument interpolation. When you request a prompt, you pass arguments that get injected into the prompt function. If your server's `format` prompt expects a `doc_id`, you supply that value in the arguments dictionary:
 
 ```python
 async def get_prompt(self, prompt_name: str, args: dict[str, str]):
@@ -33,33 +35,43 @@ async def get_prompt(self, prompt_name: str, args: dict[str, str]):
     return result.messages
 ```
 
-The interesting part is the argument dictionary. When the server defined the `format` prompt, its `doc_id` parameter became an interpolation variable. The client supplies values — `{"doc_id": "report.pdf"}` — and the server renders the complete prompt with those values substituted into the template. What comes back is `result.messages`: a list of user/assistant messages forming a conversation ready to send to CLD as-is.
+What comes back is `result.messages`: a list of user and assistant messages forming a conversation you can feed directly into CLD, exactly as returned.
 
-Note where rendering happens: on the server. The client never sees the raw template, only the finished messages. That keeps prompt logic — wording, structure, few-shot examples — entirely server-side, where the author can revise it without shipping client updates. The client's job is transport and presentation: collect argument values from the user, fetch the rendered messages, hand them to CLD.
+## How Prompt Arguments Work
 
-Argument values are strings in this interface, which fits the slash-command interaction model: everything the user types after the command name is text, parsed into named arguments by the client UI.
+When you define a prompt function in your MCP server, its parameters become interpolation variables. The dictionary you pass to `get_prompt` provides values for those parameters — `{"doc_id": "report.pdf"}`, say — and the server generates the complete prompt with your values substituted in the right places.
 
-## Testing through the CLI
+Notice where the rendering happens: on the server. Your client never sees the raw template, only the finished messages. That keeps prompt logic — wording, structure, few-shot examples — entirely server-side, where the author can revise it without shipping client updates. The client's job is transport and presentation: collect argument values from the user, fetch the rendered messages, and hand them to CLD.
 
-With both methods implemented, run the chatbot and type `/`. The prompt commands appear; highlight `format` with the arrow keys and press **space** — not Enter — to move on to choosing a document. (In the course project, pressing Enter before selecting a document crashes the app; highlight a document first, then press Enter. It is a starter-project quirk worth knowing so you do not mistake it for your own bug.) The sequence then runs:
+Argument values are strings in this interface, which fits the slash-command model. Everything the user types after the command name is text, and the client UI parses it into named arguments.
 
-1. The client retrieves the `format` prompt with your chosen `doc_id` interpolated.
-2. The rendered messages go to CLD as the conversation start.
-3. CLD follows the prompt's workflow, calling the read and edit tools through the client as instructed.
+## Testing the Implementation
+
+Once both methods are in place, test prompts through the CLI. Run the chatbot and type a forward slash. The available prompts appear as commands. Highlight `format` with the arrow keys, then press the space bar — not Enter — to list the documents. Pressing Enter before you pick a document crashes the app in the course project, so highlight a document first and then press Enter. That is a starter-project quirk worth knowing, so you do not mistake it for your own bug.
+
+From there, the system runs the sequence for you:
+
+1. It retrieves the `format` prompt with your chosen `doc_id` interpolated.
+2. It sends the complete, rendered prompt to CLD as the start of the conversation.
+3. CLD follows the prompt's workflow, making the necessary tool calls through the client — reading the document, then editing it.
 4. The formatted document comes back as the reply.
 
-Watch the tool calls during step 3: this is the choreography the prompt was designed to produce, triggered by a two-word command. Compare the result quality and consistency with asking for the same thing in free text — that difference is the argument for server-published prompts.
+Watch the tool calls in step 3. That choreography is what the prompt was designed to produce, triggered by a two-word command. Compare the quality and consistency with asking for the same thing in free text; that difference is the argument for server-published prompts.
 
-## The separation of concerns
+## Prompts in Practice
 
-Step back and the architecture is clean:
+Prompts define reusable sets of user and assistant messages that clients can invoke. Hold yours to a clear standard: high-quality, well-tested, and relevant to your server's purpose, or not published at all. Think of each one as a pre-built workflow that combines your server's tools and resources to accomplish a specific task.
+
+The design also gives you a clean separation of concerns:
 
 - **The server** owns prompt logic: templates, arguments, wording, and the workflow they encode, alongside the tools and resources those workflows use.
-- **The client** owns presentation and transport: menus, argument collection, fetching rendered messages, and running the conversation with CLD.
+- **The client** owns presentation and transport: menus, argument collection, fetching rendered messages, and running the conversation.
 - **CLD** owns execution: reasoning through the prompt and calling tools as directed.
 - **The user** owns intent: choosing the command and its arguments.
 
-Because each layer is independent, a better prompt ships by updating the server, a better UI ships by updating the client, and neither disturbs the other. Prompts, in this light, are pre-built workflows — reusable, tested combinations of a server's tools and resources — exposed as simple commands. That is the standard to hold your own prompts to: high-quality, well-tested, and relevant to the server's purpose, or not published at all.
+Because each layer is independent, a better prompt ships by updating the server and a better UI ships by updating the client, and neither disturbs the other. That is what makes sophisticated, multi-step workflows triggerable with simple commands.
+
+A few client-side details separate a demo from a dependable implementation. If the user picks a prompt but supplies no argument, ask for the missing value rather than sending an empty string and letting the rendered prompt fail confusingly. If `get_prompt` returns an error — an unknown prompt name, a missing required argument — surface it in the UI with the server's message instead of crashing the chat loop. And cache the prompt list per connection, refreshing it on reconnect: prompts change when the server updates, and a stale menu offering a removed command is a needless papercut. Small behaviors, but exactly where user trust in slash commands is won or lost.
 
 ## Key takeaways
 
@@ -67,10 +79,6 @@ Because each layer is independent, a better prompt ships by updating the server,
 - Arguments are interpolated on the server, keeping prompt logic server-side and clients thin.
 - In the CLI, select the command with space, choose the document, then Enter.
 - Prompts complete the client: tools, resources, and prompts now all flow through the wrapper.
-
-## Edge cases to handle
-
-A few client-side details separate a demo from a dependable implementation. If the user picks a prompt but supplies no argument, the client should ask for the missing value rather than sending an empty string to the server and letting the rendered prompt fail confusingly. If `get_prompt` returns an error — unknown prompt name, missing required argument — surface it in the UI with the server's message instead of crashing the chat loop. And cache the prompt list per connection, refreshing it on reconnect: prompts change when the server updates, and a stale menu offering a removed command is a needless papercut. These are small behaviors, but they are exactly where user trust in slash commands is won or lost.
 
 ---
 

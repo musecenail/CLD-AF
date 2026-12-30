@@ -11,23 +11,46 @@ By the end of this lesson you should be able to:
 - Design specialized sub-task prompts and an aggregator step.
 - Identify tasks that suit this pattern and its main benefits and costs.
 
-## The problem with one complex request
+When you build Al applications, you will often meet tasks that look straightforward until you try to handle everything in a single request. Let's explore a workflow pattern that helps you break complex tasks down and get better results from CLD.
 
-Imagine a material-designer application: a user uploads an image of a part, and the app recommends which material family to manufacture it from — metal, polymer, ceramic, composite, elastomer, or wood. The naive implementation sends the image with a prompt asking CLD to choose. That might work, but it asks for a great deal of unguided analysis in one shot.
+## The Problem with Complex Single Requests
 
-The natural improvement — expanding the prompt with detailed evaluation criteria for every material — creates a different problem. The prompt balloons: pages of criteria for six materials, all of which CLD must hold in mind simultaneously while also examining the image and comparing trade-offs. Attention dilutes across competing considerations, and the analysis of each option gets shallower than it should be. The failure mode is not lack of capability; it is lack of focus.
+Imagine you are building a material designer application. Users upload an image of a part, and the app recommends the best material family to manufacture it from. Your first instinct might be to send the image to CLD with a simple prompt asking it to choose between metal, polymer, ceramic, composite, elastomer, or wood.
 
-## The parallelization pattern
+That basic approach might work, but you are asking CLD to do a lot of analysis without proper guidance. A natural improvement is to expand the prompt with detailed evaluation criteria for each material type.
 
-Split the task into independent, specialized sub-tasks; run them concurrently; aggregate the results in a final step.
+That creates a new problem: an enormous prompt — pages of criteria for six materials — that can confuse CLD, which must juggle multiple analyses while examining the image and comparing trade-offs. Each option gets shallower analysis than it should. The failure is not capability; it is focus.
 
-Applied to the material designer:
+## A Better Approach: Parallelization
 
-1. **Split.** Create one sub-task per material family. Each receives the same image but a prompt specialized for its material — the strength, temperature, weight, cost, and manufacturing criteria that matter for metal are not the ones that matter for ceramic, and each prompt carries only its own.
-2. **Run in parallel.** Fire the sub-task requests concurrently. Each CLD call gives its full attention to one analysis.
-3. **Aggregate.** Send the collected analyses to a final CLD call whose job is comparison and recommendation. It no longer analyzes from scratch; it weighs finished evaluations against each other and picks the most promising option, explaining the trade-offs.
+Instead of cramming everything into one request, split the task into multiple specialized requests that run in parallel.
 
-The crucial insight is that the parallel branches need not be identical. They can differ in prompt, in tools available, even in approach — one branch might consult a database while another reasons from the image alone. Parallelization is a shape, not a requirement that branches be clones. (Running the *same* prompt several times and voting is a related variant, useful for reliability, but the specialized-branch form is the one this lesson develops.)
+Send the same image to CLD multiple times, each time with a different specialized prompt. Every request focuses on evaluating the part for just one material type:
+
+- One request analyzes suitability for metal
+- Another evaluates polymer options
+- A third considers ceramic materials
+- And so on for each material type
+
+Each prompt can be highly specialized for its material, carrying only the criteria that matter for it — strength requirements, temperature resistance, weight, cost, or manufacturing constraints. The criteria that matter for metal are not the ones that matter for ceramic, and no single call has to hold all of them in mind. Each CLD call gives its full attention to one analysis.
+
+## Aggregating the Results
+
+Once you have all the individual analysis results, make a final request to CLD that acts as an aggregator. That request takes the specialized analyses and asks CLD to compare them and make a final recommendation, explaining the trade-offs.
+
+Now CLD does not need to compare materials from scratch. It can focus on evaluating the finished analysis results and identifying the most promising option based on the detailed evaluations you have already gathered.
+
+Design the aggregator carefully: branch outputs should share a structure — verdict, strengths, weaknesses, key numbers — so comparison is mechanical. Handle partial failure too; if a branch errors, the aggregator should know an option is missing.
+
+## The Parallelization Pattern
+
+This approach follows a general pattern, the parallelization workflow:
+
+1. **Split** a single complex task into multiple specialized sub-tasks.
+2. **Run** the sub-tasks in parallel, simultaneously.
+3. **Aggregate** the results together in a final step.
+
+The key insight is that the parallel sub-tasks do not need to be identical. Each can have a specialized prompt, different tools, or a unique approach tailored to its purpose — one branch might consult a database while another reasons from the image alone. Parallelization is a shape, not a requirement that branches be clones. Running the *same* prompt several times and voting is a related variant, useful for reliability, but the specialized-branch form is the one this lesson develops.
 
 A sketch of the orchestration:
 
@@ -42,20 +65,24 @@ async def recommend_material(image):
 
 Your code owns the fan-out and fan-in; CLD owns each analysis and the final judgment.
 
-## Why it works
+## Benefits of Parallelization
 
-- **Focused attention.** Each call considers one option deeply instead of six shallowly. Specialized criteria stop competing with each other inside a single context.
-- **Independent optimization.** You can evaluate and improve the metal prompt without touching the ceramic one, and measure each branch's quality separately — the prompt-evaluation discipline from earlier in the course applies per branch.
-- **Scalability of scope.** Adding a seventh material is adding a branch, not enlarging an already unwieldy prompt. Removing one is equally clean.
-- **Latency.** Branches run concurrently, so wall-clock time is roughly the slowest branch plus aggregation, not the sum of all branches — often faster than a sequential design despite making more calls.
+This workflow pattern offers several advantages:
 
-## Costs and cautions
+- **Focused attention** — CLD can concentrate on one specific analysis at a time instead of juggling multiple complex considerations. Specialized criteria stop competing with each other inside a single context.
+- **Easier optimization** — you can improve and test the prompt for each sub-task independently, and measure each branch's quality separately. The prompt-evaluation discipline from earlier in the course applies per branch.
+- **Better scalability** — adding new material types or criteria does not complicate the existing sub-tasks. A seventh material is a new branch, not a bigger unwieldy prompt, and removing one is equally clean.
+- **Faster execution** — since the sub-tasks run in parallel, total time is roughly the slowest branch plus aggregation, often less than a sequential approach despite making more calls.
 
-Parallelization trades tokens for quality and speed: six analyses plus an aggregator cost more than one big call. Decide with evaluations whether the quality gain justifies it for your task. Also design the aggregator carefully — it can only compare what the branches give it, so branch outputs should follow a common structure (verdict, strengths, weaknesses, key numbers) that makes comparison mechanical rather than interpretive. Finally, handle partial failure: if one branch errors or times out, the aggregator should know an option is missing rather than silently recommending among the survivors as if the field were complete.
+The trade-off is cost. Parallelization spends tokens for quality and speed: six analyses plus an aggregator cost more than one big call. Use evaluations to decide whether the quality gain justifies it for your task.
 
-## When to reach for it
+Note the input cost: each branch receives the same image, so its tokens are paid per call — often the right trade for focus. A shared upstream description or prompt caching could cut that cost; decide with evaluation data, not assumptions.
 
-Look for tasks where CLD must consider multiple options, perform several distinct analyses, or cover different aspects of one problem at once: evaluating candidates against criteria, reviewing a document for security, performance, and clarity, generating options from several angles before choosing. The signal is independence — if the sub-problems do not need each other's answers, they can run in parallel. If they do depend on each other, you want chaining instead, which is the next lesson.
+## When to Use This Pattern
+
+Parallelization works well when a complex task can be broken into independent sub-problems. Look for situations where you are asking CLD to consider multiple options, perform several types of analysis, or handle different aspects of the same problem simultaneously: evaluating candidates against criteria, reviewing a document for security, performance, and clarity, or generating options from several angles before choosing.
+
+The pattern is especially useful when each sub-task benefits from specialized prompting, or when you want thorough coverage of different possibilities without overwhelming the model with too much complexity at once. The signal is independence. If the sub-problems do not need each other's answers, they can run in parallel. If they do depend on each other, you want chaining instead, which is the next lesson.
 
 ## Key takeaways
 
@@ -63,10 +90,6 @@ Look for tasks where CLD must consider multiple options, perform several distinc
 - The pattern is split, run concurrently, aggregate — branches may differ in prompt, tools, and approach.
 - Benefits: focus, per-branch optimization, easy scaling, lower latency. Costs: more tokens, aggregator design, partial-failure handling.
 - Use it when sub-problems are independent; use chaining when they depend on each other.
-
-## A note on branch inputs
-
-Each branch receives the same image in this example, which means the image tokens are paid for in every parallel call. That is often the right trade — focus is what you are buying — but it is worth measuring. If branches can work from a shared textual description produced once upstream, costs drop, at the risk of the description omitting details a branch would have caught. Prompt caching can also soften repeated-input costs when the shared prefix is large. Treat these as optimization decisions to make with evaluation data, not assumptions to bake in before measuring quality.
 
 ---
 

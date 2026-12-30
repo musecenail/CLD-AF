@@ -11,62 +11,76 @@ By the end of this lesson you should be able to:
 - Test individual tools with chosen inputs and verify tool interactions in sequence.
 - Use the inspector as your development loop before involving CLD or a full application.
 
-## Why an inspector
+When you build an MCP server, you need a way to test it without wiring it into a full application first. A server bug and a model-behavior surprise look identical from inside a chat app — the call fails or returns something odd, and you cannot tell which side is at fault.
 
-A server bug and a model-behavior surprise look identical from inside a chat application: the tool call fails or returns something odd, and you cannot tell which side is at fault. The MCP Inspector removes the ambiguity. It is a browser-based test client that connects to your server directly, lists what it exposes, and lets you invoke tools with inputs you choose — no model, no application, no guessing. If a tool works in the inspector, remaining problems live in your client or in how CLD is using the tool; if it fails there, the bug is in the server and you can iterate quickly.
+The Python MCP SDK includes a browser-based inspector for exactly this. It connects to your server directly, shows you what the server exposes, and lets you run tools with inputs you choose, in real time. No model, no application, no guessing. If a tool works in the inspector, your remaining problems live in your client or in how CLD uses the tool. If it fails there, the bug is in the server, and you can iterate quickly.
 
-## Starting it
+## Starting the Inspector
 
-With your project environment active (the project README has the exact activation step for your setup), launch the inspector against your server file:
+First, make sure your Python environment is activated — check your project's README for the exact command for your setup. Then run the inspector against your server file:
 
 ```bash
-# With uv (recommended)
+# If using uv (recommended)
 mcp dev mcp_server.py
 
-# With pip, without uv
+# If using pip, without uv
 npx @modelcontextprotocol/inspector mcp run mcp_server.py
 ```
 
-The command starts a local development proxy and prints a URL — typically the inspector UI on port 6274 with its proxy on 6277. Open that URL in your browser. One version note: the course screenshots show inspector version 1, while `mcp dev` now starts version 2, which requires Node.js 22.19 or later. The workflow is the same, but a few labels moved: in v2 you flip the switch on your server's card instead of clicking "Connect", the Tools tab lists tools immediately without a "List Tools" button, and "Run Tool" is labeled "Execute Tool". If your screen does not match a screenshot exactly, check which version you are running before assuming something is broken.
+This starts a local development proxy and prints a URL to open in your browser — typically the inspector UI on port 6274, with its proxy listening on 6277.
 
-## The interface
+## Using the Inspector Interface
 
-Before connecting, the inspector shows the transport it will use — standard input/output for a local server file — and a disconnected status. Connect (or flip the switch in v2) and it launches your server as a subprocess and performs the protocol handshake. The navigation then offers sections for each primitive the server can expose:
+One version note before you compare screens. The course pictures and video show version 1 of the inspector, but `mcp dev` now starts version 2, which needs Node.js 22.19 or later. The workflow is the same, but a few labels moved: in v2 you flip the switch on your server's card instead of clicking "Connect", the **Tools** tab lists your tools right away without a "List Tools" button, and "Run Tool" is called "Execute Tool". If your screen does not match a screenshot exactly, check your version before assuming something is broken.
 
-- **Tools** — the callable functions, where most debugging happens.
-- **Resources** — readable data the server publishes.
-- **Prompts** — reusable instruction templates.
-- Other capability areas the server may declare.
+Before you connect, the inspector shows the transport it will use — standard input/output for a local server file — and a disconnected status. Click "Connect" (or flip the switch in v2) and it launches your server as a subprocess and does the protocol handshake.
 
-Empty sections are informative too: right now your document server exposes only tools, so Resources and Prompts should be empty until later lessons add them.
+You will then see a navigation bar with sections for each primitive a server can expose:
 
-## Testing a tool
+- **Resources** — readable data your server publishes
+- **Prompts** — reusable instruction templates
+- **Tools** — the callable functions, where most of your debugging happens
+- Other capability areas your server may declare
 
-In the Tools section, list the tools (v1) or simply view them (v2). You should see `read_doc_contents` and `edit_document` with the descriptions you wrote — this is also your first chance to read those descriptions as CLD will see them, isolated from your code. Select `read_doc_contents` and the panel builds an input form from its schema: a single `doc_id` field. Enter a known document ID, such as `deposition.md`, run the tool, and check the result panel for success and the document's text.
+Empty sections tell you something too. Right now your document server exposes only tools, so Resources and Prompts should be empty until later lessons add them.
 
-Then test the failure path deliberately: enter an ID that does not exist and confirm you get the descriptive error you raised, not a crash or an empty success. Tool errors are part of the interface CLD consumes, so they deserve the same verification as happy paths.
+## Testing Your Tools
 
-## Testing interactions in sequence
+The Tools section is where you will spend most of your debugging time. Click "List Tools" (in v1; v2 shows them immediately) to see everything your server provides. You should see `read_doc_contents` and `edit_document` with the descriptions you wrote. This is your first chance to read those descriptions the way CLD will see them, apart from your code.
 
-Single-tool tests prove each function works; sequence tests prove the server behaves as a system. The natural pair here:
+When you select a tool, the panel on the right shows its details and builds an input form from its schema. To test `read_doc_contents`:
+
+1. Select the tool from the list
+2. Enter a document ID, like `deposition.md`, in the `doc_id` field
+3. Click "Run Tool" (or "Execute Tool" in v2)
+4. Check the results panel for success and the document's text
+
+Then test the failure path on purpose. Enter an ID that does not exist and confirm you get the descriptive error you raised — not a crash, and not an empty success. Tool errors are part of the interface CLD consumes, so they deserve the same check as the happy path.
+
+## Testing Tool Interactions
+
+Testing one tool at a time proves each function works. Testing them in sequence proves the server behaves as a system. The natural sequence here is:
 
 1. Run `read_doc_contents` on a document and note its opening text.
-2. Run `edit_document` on the same ID, replacing a distinctive word or phrase.
-3. Run `read_doc_contents` again and confirm the change is present.
+2. Run `edit_document` on the same ID, replacing a distinctive word or phrase — for example, changing the opening word of `deposition.md`.
+3. Run `read_doc_contents` again with the same document ID and confirm your change is there.
 
-Because the documents live in the server process's memory, this also demonstrates state: edits persist across calls within one server session and vanish when the server restarts. If step 3 does not show your edit, likely suspects are an exact-match failure on the old string (whitespace included) or the inspector having restarted the server between calls.
+Because the documents live in the server process's memory, this also shows you state: edits persist across calls within one server session and vanish when the server restarts. If the second read does not show your edit, the likely suspects are an exact-match failure on the old string, whitespace included, or the inspector having restarted the server between calls.
 
-## The development loop
+## Development Workflow
 
-The inspector turns server development into a tight cycle:
+The inspector gives you a tight development loop:
 
-1. Change server code.
-2. Restart/reconnect in the inspector.
-3. Exercise the affected tools with representative and edge-case inputs.
-4. Verify interactions and error paths.
-5. Only then connect the server to CLD through your client.
+- Make changes to your MCP server code
+- Restart or reconnect in the inspector
+- Test individual tools with representative and edge-case inputs
+- Verify tool interactions and error paths work as expected
+- Debug issues without needing a full application setup
+- Only then connect the server to CLD through your client
 
-Catching a schema mistake, a bad description, or a broken edit here takes seconds. Catching it through a chatbot — where the model may compensate, retry, or paper over the failure in its reply — can take far longer and mislead you about where the problem is. Treat "works in the inspector" as the definition of done for each server change in this section.
+Catching a schema mistake, a bad description, or a broken edit here takes seconds. Catching it through a chatbot — where the model may compensate, retry, or paper over the failure in its reply — can take far longer and mislead you about where the problem is.
+
+This browser-based testing environment is essential for MCP server development. Treat "works in the inspector" as your definition of done for each server change in this section, and you will catch issues early, before integrating with CLD or any other application.
 
 ## Key takeaways
 

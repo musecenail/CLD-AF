@@ -11,49 +11,80 @@ By the end of this lesson you should be able to:
 - Use a generate-then-revise chain to fix persistent constraint violations.
 - Recognize when chaining is the right pattern.
 
-## What chaining is
+Chaining can look too simple to be worth naming. In practice, you will reach for it again and again — especially when a job is complicated, or CLD keeps missing one of your rules. Instead of pushing harder on a single prompt, split the work up and let each request do one thing well.
 
-Chaining breaks one large task into smaller subtasks executed **sequentially**, each step's output feeding the next. Where parallelization splits independent work across concurrent calls, chaining respects dependencies: step two cannot start until step one has produced something to work on. It looks almost too obvious to name, yet it is one of the most useful patterns in practice — especially when a task is complex or CLD is not reliably honoring every constraint in a single pass.
+## What is Chaining?
 
-Consider a social-media tool that creates and posts short videos. As a chain:
+You take one big job and cut it into smaller pieces. Then you run those pieces in order.
 
-1. Find currently trending topics (data fetch, no model needed).
-2. Select the most promising topic (CLD).
-3. Research the topic (CLD, possibly with tools).
-4. Write a short-form video script (CLD).
-5. Render the video with an avatar and text-to-speech service (external APIs).
-6. Post it (platform API).
+That order matters. This is not parallelization, where independent pieces can run at the same time. In a chain, a later step needs what an earlier step produced, so it has to wait.
 
-Three properties make this a chain rather than a mega-prompt. The subtasks are **non-parallelizable** — you cannot write the script before choosing the topic. **Non-LLM processing** slots naturally between model steps — fetching, rendering, posting are ordinary code. And each CLD call is **focused** on one aspect, with a prompt written for that aspect alone, instead of one prompt trying to govern the whole pipeline.
+Picture a tool you are building to make short videos and post them for you. You could hand CLD one enormous instruction and hope. Or you could chain the work:
 
-## The constraint-violation problem
+- Look up what topics are trending right now.
+- Pick the topic with the most promise — a good job for CLD.
+- Research that topic — CLD again, with tools if you give it any.
+- Draft the script for a short video — CLD, focused only on the script.
+- Turn the script into a video with an avatar and a text-to-speech service.
+- Publish the finished video.
 
-Chaining's less obvious superpower appears when a single prompt keeps failing. Suppose CLD writes technical articles for you. The first outputs have flaws — it refers to itself as an Al, sprinkles emojis, adopts a hypey tone — so you add constraints. Then more constraints. The prompt grows into a long list of prohibitions, yet violations persist intermittently: an emoji slips through, the tone drifts, the self-reference returns.
+Notice how only some steps involve the model. Fetching trends, rendering, and posting are ordinary code and external services, sitting comfortably between CLD calls.
 
-This is a focus problem, not a capability problem. In one pass CLD must simultaneously research, structure, write well, *and* police a dozen negative constraints. Attention spent on content is attention not spent on compliance, and negative instructions are notoriously easy to violate while generating fluent text.
+That gives you three things a single prompt cannot: dependent steps stay in sequence (no script until a topic exists), you get room for your own processing in between, and each CLD call has a narrow brief — picking a topic need not also explain scriptwriting.
 
-## The generate-then-revise chain
+Keep each step to one job; if you need "and" to describe it, consider splitting it. Make handoffs clean too: structured data where you can, clearly delimited text where you cannot.
 
-Split the work into two focused requests:
+## The Real-World Problem Chaining Solves
 
-1. **Generate.** Send the original prompt with its constraints and accept an imperfect draft.
-2. **Revise.** Send the draft back with a short, specific revision brief — in your own words, something like: rewrite the article below, removing any place where the author identifies as an Al, deleting all emojis, and replacing hype-driven phrasing with the register of a professional technical writer.
+Here is where chaining earns its keep: prompts full of rules that CLD mostly follows, but not reliably.
 
-The revision pass works because its entire attention budget goes to compliance. CLD is no longer composing; it is auditing and repairing against a short checklist, a much easier task to perform reliably. The same shape generalizes: generate then fact-check, draft then compress, write then localize, code then review for a specific bug class. Each additional pass should have one clear job.
+Say you use CLD to draft technical articles. The first drafts are close, but something is off: it refers to itself as an Al, adds emojis, and sounds like marketing copy instead of engineering writing.
 
-You can also insert **programmatic checks** between chain steps — your code verifies length, scans for banned terms, validates JSON against a schema — and only spends a revision call when a check fails, or routes the output back with the specific failures attached. Code checks are free and deterministic; use them for everything checkable without judgment, and reserve model passes for what needs judgment.
+So you add rules — no self-reference, no emojis, no hype — then a few more for the new problems you spot. Before long, your prompt is a long list of things not to do. And still, now and then, a draft slips.
 
-## Designing good chains
+Do not read that as CLD being unable to follow instructions. Read it as a focus problem. In one pass, CLD has to research, organize, and write well while also policing a dozen prohibitions. Attention spent on the content is attention taken away from compliance, and "do not do X" is easy to violate while you are busy generating fluent text.
 
-- **One job per step.** If a step's prompt needs the word "and" to describe it, consider splitting it.
-- **Make handoffs explicit.** Each step should produce output in a shape the next step consumes cleanly — structured data where possible, clearly delimited text otherwise.
-- **Validate between steps.** Cheap deterministic checks catch failures early, before downstream steps build on bad output.
-- **Keep steps independently evaluable.** You should be able to test the script-writing step with fixed inputs, without running the whole pipeline.
-- **Watch total latency and cost.** Chains are sequential, so steps add up. Merge steps that do not benefit from separation; split only where focus or validation pays.
+Adding yet another prohibition rarely fixes that. Splitting the work does.
 
-## When to use chaining
+## The Chaining Solution
 
-Reach for it when the task is complex with many constraints, when CLD inconsistently follows requirements in one pass, when you want to process or validate outputs between stages, or when different aspects of the work need different prompts, tools, or even models. It costs extra calls, but reliability usually improves by more than the cost — which is why experienced builders reach for this pattern constantly.
+Use two requests instead of one.
+
+First, send your original prompt, rules and all, and accept that the draft you get back may be imperfect. You are not trying to get perfection here. You are trying to get a draft worth fixing.
+
+Second, send that draft back with a short, specific revision brief. Write it in your own words, along these lines:
+
+```text
+Here is a draft article. Rewrite it, making only these fixes:
+1. Delete any sentence where the writer presents itself as an Al.
+2. Strip out every emoji.
+3. Replace hype-driven phrasing with the plain register
+   of a professional technical writer.
+
+Draft:
+<article>...</article>
+```
+
+Why does this work so much better? Because the second call has nothing else to do. CLD is no longer composing and complying at the same time. It is checking a finished text against a short checklist and repairing what fails. That is a much easier job to do reliably.
+
+Once you see the shape, you will see it everywhere. Generate, then fact-check. Draft, then compress. Write, then localize. Produce code, then review it for one particular class of bug. Each extra pass should have exactly one clear job, stated plainly.
+
+You can also put your own code between the steps. Before you spend a revision call, check what code can check for free: Is the output the right length? Does it contain a banned term? Does the JSON match your schema? If a check fails, pass the specific failures into the revision prompt. Save model calls for the parts that need judgment, and let deterministic checks handle the rest. That also catches problems early, before later steps build on bad output.
+
+A chain is also not the same as chatting in one conversation, even though the revision step looks similar. Every step is a fresh request you designed, and intermediate results pass through your code, where you can inspect, transform, log, or discard them. That control is the point — and it lets each step use a different model, temperature, or tool set. Build chains as pipelines in code, not transcripts you hope stay on track.
+
+## When to Use Chaining
+
+Reach for a chain when:
+
+- The task is complex and carries a lot of constraints.
+- CLD follows your requirements most of the time, but not every time.
+- You want to process, check, or transform the output between stages.
+- Different parts of the job need different prompts, tools, or even models.
+
+Yes, chaining costs you extra calls, and because the steps run in sequence, the latency adds up. So do not split for the sake of splitting. Merge steps that gain nothing from being separate, and keep each step testable on its own, with fixed inputs, so you can evaluate the script-writing step without running the whole pipeline.
+
+But weigh that cost against what you get. A few focused calls usually beat one overloaded prompt on reliability by far more than they cost. That is why experienced builders use this pattern constantly.
 
 ## Key takeaways
 
@@ -61,10 +92,6 @@ Reach for it when the task is complex with many constraints, when CLD inconsiste
 - It solves persistent constraint violations via generate-then-revise: the second pass spends all its attention on compliance.
 - Insert deterministic checks between steps and only spend model calls where judgment is needed.
 - One job per step, explicit handoffs, independently testable stages.
-
-## Chaining versus one long conversation
-
-A chain is not the same as continuing one conversation with follow-up messages, though the revise step resembles it. In a chain, each step is a fresh, purpose-built request whose prompt you control completely; intermediate results pass through your code, where they can be checked, transformed, logged, or discarded. That control is the point. It also means each step can use a different model, temperature, or tool set — a cheap model for classification, a strong one for writing, none at all for validation. Design chains as pipelines in code, not as transcripts you hope stay on track.
 
 ---
 
