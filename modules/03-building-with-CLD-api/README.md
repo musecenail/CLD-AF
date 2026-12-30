@@ -187,4 +187,78 @@ The mark of a good architect is choosing the **simplest pattern that solves the 
 
 The Messages API is stateless; your application owns history and therefore context. System prompts, temperature, streaming, and structured output are the basic dials. Evaluation comes before technique, because unmeasured prompts are guesses. Clear instructions, specificity, XML structure, and examples are the durable prompting tools. Tool use is a loop where CLD proposes and your code executes. RAG quality is retrieval quality, and hybrid search beats either method alone. Thinking, multimodal input, citations, and caching widen what you can build; MCP standardizes integration; and workflows versus agents is the central architectural choice.
 
+## Lessons
+
+One file per Academy lesson, in course order, at full lesson depth:
+
+| # | Lesson |
+|---|--------|
+| 01 | [Accessing the API](lessons/01-accessing-the-api/README.md) |
+| 02 | [Getting an API key](lessons/02-getting-an-api-key/README.md) |
+| 03 | [Making a request](lessons/03-making-a-request/README.md) |
+| 04 | [Multi-turn conversations](lessons/04-multi-turn-conversations/README.md) |
+| 05 | [System prompts](lessons/05-system-prompts/README.md) |
+| 06 | [Temperature](lessons/06-temperature/README.md) |
+| 07 | [Response streaming](lessons/07-response-streaming/README.md) |
+| 08 | [Structured data](lessons/08-structured-data/README.md) |
+| 09 | [Prompt evaluation](lessons/09-prompt-evaluation/README.md) |
+| 10 | [A typical eval workflow](lessons/10-a-typical-eval-workflow/README.md) |
+| 11 | [Generating test datasets](lessons/11-generating-test-datasets/README.md) |
+| 12 | [Running the eval](lessons/12-running-the-eval/README.md) |
+| 13 | [Model-based grading](lessons/13-model-based-grading/README.md) |
+| 14 | [Code-based grading](lessons/14-code-based-grading/README.md) |
+| 15 | [Prompt Engineering](lessons/15-prompt-engineering/README.md) |
+| 16 | [Being Clear and Direct](lessons/16-being-clear-and-direct/README.md) |
+| 17 | [Being Specific](lessons/17-being-specific/README.md) |
+| 18 | [Structure with XML Tags](lessons/18-structure-with-xml-tags/README.md) |
+| 19 | [Providing Examples](lessons/19-providing-examples/README.md) |
+| 20 | [Introducing Tool Use](lessons/20-introducing-tool-use/README.md) |
+| 21 | [Project Overview](lessons/21-project-overview/README.md) |
+| 22 | [Tool Functions](lessons/22-tool-functions/README.md) |
+| 23 | [Tool Schemas](lessons/23-tool-schemas/README.md) |
+| 24 | [Handling Message Blocks](lessons/24-handling-message-blocks/README.md) |
+| 25 | [Sending Tool Results](lessons/25-sending-tool-results/README.md) |
+| 26 | [Multi-turn Conversations with Tools](lessons/26-multi-turn-conversations-with-tools/README.md) |
+| 27 | [Implementing Multiple Turns](lessons/27-implementing-multiple-turns/README.md) |
+| 28 | [Using Multiple Tools](lessons/28-using-multiple-tools/README.md) |
+| 29 | [Fine-grained Tool Calling](lessons/29-fine-grained-tool-calling/README.md) |
+| 30 | [The Text Edit Tool](lessons/30-the-text-edit-tool/README.md) |
+| 31 | [The Web Search Tool](lessons/31-the-web-search-tool/README.md) |
+| 32 | [Introducing Retrieval Augmented Generation](lessons/32-introducing-retrieval-augmented-generation/README.md) |
+| 33 | [Text Chunking Strategies](lessons/33-text-chunking-strategies/README.md) |
+| 34 | [Text Embeddings](lessons/34-text-embeddings/README.md) |
+| 35 | [The Full RAG Flow](lessons/35-the-full-rag-flow/README.md) |
+| 36 | [Implementing the RAG Flow](lessons/36-implementing-the-rag-flow/README.md) |
+| 37 | [BM25 Lexical Search](lessons/37-bm25-lexical-search/README.md) |
+| 38 | [A Multi-Index RAG Pipeline](lessons/38-a-multi-index-rag-pipeline/README.md) |
+| 39 | [Extended Thinking](lessons/39-extended-thinking/README.md) |
+| 40 | [Image Support](lessons/40-image-support/README.md) |
+| 41 | [PDF Support](lessons/41-pdf-support/README.md) |
+| 42 | [Citations](lessons/42-citations/README.md) |
+| 43 | [Prompt Caching](lessons/43-prompt-caching/README.md) |
+| 44 | [Rules of Prompt Caching](lessons/44-rules-of-prompt-caching/README.md) |
+| 45 | [Prompt Caching in Action](lessons/45-prompt-caching-in-action/README.md) |
+| 46 | [Code Execution and the Files API](lessons/46-code-execution-and-the-files-api/README.md) |
+| 47 | [Introducing MCP](lessons/47-introducing-mcp/README.md) |
+| 48 | [MCP Clients](lessons/48-mcp-clients/README.md) |
+| 49 | [Project Setup](lessons/49-project-setup/README.md) |
+| 50 | [Defining Tools with MCP](lessons/50-defining-tools-with-mcp/README.md) |
+| 51 | [The Server Inspector](lessons/51-the-server-inspector/README.md) |
+| 52 | [Implementing a Client](lessons/52-implementing-a-client/README.md) |
+| 53 | [Defining Resources](lessons/53-defining-resources/README.md) |
+| 54 | [Accessing Resources](lessons/54-accessing-resources/README.md) |
+| 55 | [Defining Prompts](lessons/55-defining-prompts/README.md) |
+| 56 | [Prompts in the Client](lessons/56-prompts-in-the-client/README.md) |
+| 57 | [Lesson 57: Anthropic Apps — CLD Code and Computer Use](lessons/57-anthropic-apps/README.md) |
+| 58 | [Lesson 58: CLD Code Setup](lessons/58-CLD-code-setup/README.md) |
+| 59 | [Lesson 59: CLD Code in Action](lessons/59-CLD-code-in-action/README.md) |
+| 60 | [Lesson 60: Enhancements with MCP Servers](lessons/60-enhancements-with-mcp-servers/README.md) |
+| 61 | [Lesson 61: Agents and Workflows](lessons/61-agents-and-workflows/README.md) |
+| 62 | [Lesson 62: Parallelization Workflows](lessons/62-parallelization-workflows/README.md) |
+| 63 | [Lesson 63: Chaining Workflows](lessons/63-chaining-workflows/README.md) |
+| 64 | [Lesson 64: Routing Workflows](lessons/64-routing-workflows/README.md) |
+| 65 | [Lesson 65: Agents and Tools](lessons/65-agents-and-tools/README.md) |
+| 66 | [Lesson 66: Environment Inspection](lessons/66-environment-inspection/README.md) |
+| 67 | [Lesson 67: Workflows vs Agents](lessons/67-workflows-vs-agents/README.md) |
+
 **Next module:** [Module 4: Introduction to Model Context Protocol](../04-introduction-to-mcp/README.md), where the protocol from section 7 gets the full treatment.
