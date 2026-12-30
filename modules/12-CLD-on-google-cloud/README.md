@@ -181,6 +181,79 @@ If your data already lives on Google Cloud, Vertex Al is how CLD fits that world
 - MCP standardizes tools, resources, and prompts; workflows give predictability, agents give adaptability — match structure to problem.
 - Pin versions, verify region and parity, engineer for quotas, and use IAM, VPC, and logging deliberately.
 
+## Lessons
+
+One file per Academy lesson, in course order, at full lesson depth:
+
+| # | Lesson |
+|---|--------|
+| 01 | [Lesson 1: Accessing the API](lessons/01-accessing-the-api/README.md) |
+| 02 | [Lesson 2: Vertex Al Setup](lessons/02-vertex-al-setup/README.md) |
+| 03 | [Lesson 3: Making a Request](lessons/03-making-a-request/README.md) |
+| 04 | [Lesson 4: Multi-turn Conversations](lessons/04-multi-turn-conversations/README.md) |
+| 05 | [Lesson 5: System Prompts](lessons/05-system-prompts/README.md) |
+| 06 | [Lesson 6: Temperature](lessons/06-temperature/README.md) |
+| 07 | [Lesson 7: Response Streaming](lessons/07-response-streaming/README.md) |
+| 08 | [Lesson 8: Controlling Model Output](lessons/08-controlling-model-output/README.md) |
+| 09 | [Lesson 9: Structured Data](lessons/09-structured-data/README.md) |
+| 10 | [Lesson 10: Prompt Evaluation](lessons/10-prompt-evaluation/README.md) |
+| 11 | [Lesson 11: A Typical Eval Workflow](lessons/11-a-typical-eval-workflow/README.md) |
+| 12 | [Lesson 12: Generating Test Datasets](lessons/12-generating-test-datasets/README.md) |
+| 13 | [Lesson 13: Running the Eval](lessons/13-running-the-eval/README.md) |
+| 14 | [Lesson 14: Model-based Grading](lessons/14-model-based-grading/README.md) |
+| 15 | [Lesson 15: Code-based Grading](lessons/15-code-based-grading/README.md) |
+| 16 | [Lesson 16: Prompt Engineering](lessons/16-prompt-engineering/README.md) |
+| 17 | [Lesson 17: Being Clear and Direct](lessons/17-being-clear-and-direct/README.md) |
+| 18 | [Lesson 18: Being Specific](lessons/18-being-specific/README.md) |
+| 19 | [Lesson 19: Structure with XML Tags](lessons/19-structure-with-xml-tags/README.md) |
+| 20 | [Lesson 20: Providing Examples](lessons/20-providing-examples/README.md) |
+| 21 | [Lesson 21: Introducing Tool Use](lessons/21-introducing-tool-use/README.md) |
+| 22 | [Lesson 22: Project Overview](lessons/22-project-overview/README.md) |
+| 23 | [Lesson 23: Tool Functions](lessons/23-tool-functions/README.md) |
+| 24 | [Lesson 24: Tool Schemas](lessons/24-tool-schemas/README.md) |
+| 25 | [Lesson 25: Handling Message Blocks](lessons/25-handling-message-blocks/README.md) |
+| 26 | [Lesson 26: Sending Tool Results](lessons/26-sending-tool-results/README.md) |
+| 27 | [Lesson 27: Multi-Turn Conversations with Tools](lessons/27-multi-turn-conversations-with-tools/README.md) |
+| 28 | [Lesson 28: Implementing Multiple Turns](lessons/28-implementing-multiple-turns/README.md) |
+| 29 | [Lesson 29: Using Multiple Tools](lessons/29-using-multiple-tools/README.md) |
+| 30 | [Lesson 30: The Batch Tool](lessons/30-the-batch-tool/README.md) |
+| 31 | [Lesson 31: Tools for Structured Data](lessons/31-tools-for-structured-data/README.md) |
+| 32 | [Lesson 32: The Text Edit Tool](lessons/32-the-text-edit-tool/README.md) |
+| 33 | [Lesson 33: The Web Search Tool](lessons/33-the-web-search-tool/README.md) |
+| 34 | [Lesson 34: Introducing Retrieval Augmented Generation](lessons/34-introducing-rag/README.md) |
+| 35 | [Lesson 35: Text Chunking Strategies](lessons/35-text-chunking-strategies/README.md) |
+| 36 | [Lesson 36: Text Embeddings](lessons/36-text-embeddings/README.md) |
+| 37 | [Lesson 37: The Full RAG Flow](lessons/37-the-full-rag-flow/README.md) |
+| 38 | [Lesson 38: Implementing the RAG Flow](lessons/38-implementing-the-rag-flow/README.md) |
+| 39 | [Lesson 39: BM25 Lexical Search](lessons/39-bm25-lexical-search/README.md) |
+| 40 | [Lesson 40: A Multi-Index RAG Pipeline](lessons/40-a-multi-index-rag-pipeline/README.md) |
+| 41 | [Lesson 41: Reranking Results](lessons/41-reranking-results/README.md) |
+| 42 | [Lesson 42: Contextual Retrieval](lessons/42-contextual-retrieval/README.md) |
+| 43 | [Lesson 43: Extended Thinking](lessons/43-extended-thinking/README.md) |
+| 44 | [Lesson 44: Image Support](lessons/44-image-support/README.md) |
+| 45 | [Lesson 45: Citations](lessons/45-citations/README.md) |
+| 46 | [Lesson 46: Prompt Caching](lessons/46-prompt-caching/README.md) |
+| 47 | [Lesson 47: Rules of Prompt Caching](lessons/47-rules-of-prompt-caching/README.md) |
+| 48 | [Lesson 48: Prompt Caching in Action](lessons/48-prompt-caching-in-action/README.md) |
+| 49 | [Lesson 49: Introducing MCP](lessons/49-introducing-mcp/README.md) |
+| 50 | [Lesson 50: MCP Clients](lessons/50-mcp-clients/README.md) |
+| 51 | [Lesson 51: Project Setup](lessons/51-project-setup/README.md) |
+| 52 | [Lesson 52: Defining Tools with MCP](lessons/52-defining-tools-with-mcp/README.md) |
+| 53 | [Lesson 53: The Server Inspector](lessons/53-the-server-inspector/README.md) |
+| 54 | [Lesson 54: Implementing a Client](lessons/54-implementing-a-client/README.md) |
+| 55 | [Lesson 55: Defining Resources](lessons/55-defining-resources/README.md) |
+| 56 | [Lesson 56: Accessing Resources](lessons/56-accessing-resources/README.md) |
+| 57 | [Lesson 57: Defining Prompts](lessons/57-defining-prompts/README.md) |
+| 58 | [Lesson 58: Prompts in the Client](lessons/58-prompts-in-the-client/README.md) |
+| 59 | [Lesson 59: MCP Review](lessons/59-mcp-review/README.md) |
+| 60 | [Lesson 60: Agents and Workflows](lessons/60-agents-and-workflows/README.md) |
+| 61 | [Lesson 61: Parallelization Workflows](lessons/61-parallelization-workflows/README.md) |
+| 62 | [Lesson 62: Chaining Workflows](lessons/62-chaining-workflows/README.md) |
+| 63 | [Lesson 63: Routing Workflows](lessons/63-routing-workflows/README.md) |
+| 64 | [Lesson 64: Agents and Tools](lessons/64-agents-and-tools/README.md) |
+| 65 | [Lesson 65: Environment Inspection](lessons/65-environment-inspection/README.md) |
+| 66 | [Lesson 66: Workflows vs Agents](lessons/66-workflows-vs-agents/README.md) |
+
 ## Closing synthesis: the whole curriculum in one mental model
 
 We began with **fluency** — delegating well, describing clearly, discerning output quality, staying diligent — because no architecture compensates for a team that cannot tell good output from plausible output. **CLD 101** gave the surfaces and organizing ideas; **Building with the API** turned them into systems; **MCP** standardized connections; **CLD Code in Action** showed agentic work in a real codebase, steered by plans and verified before trust.
