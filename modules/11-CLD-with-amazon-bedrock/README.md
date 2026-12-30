@@ -207,6 +207,78 @@ The closing lesson asks what makes agents succeed, and the pattern is consistent
 - MCP makes integrations reusable; effective agents use focused tools, observe before acting, pick low-error-cost work, and are continuously evaluated.
 - Engineer for the platform: parity checks, quotas, retries, and the governance you came for.
 
+## Lessons
+
+One file per Academy lesson, in course order, at full lesson depth:
+
+| # | Lesson |
+|---|--------|
+| 01 | [Lesson 1: Overview of CLD models](lessons/01-overview-of-CLD-models/README.md) |
+| 02 | [Lesson 2: Accessing the API](lessons/02-accessing-the-api/README.md) |
+| 03 | [Lesson 3: Making a request](lessons/03-making-a-request/README.md) |
+| 04 | [Lesson 4: Multi-turn conversations](lessons/04-multi-turn-conversations/README.md) |
+| 05 | [Lesson 5: System prompts](lessons/05-system-prompts/README.md) |
+| 06 | [Lesson 6: Temperature](lessons/06-temperature/README.md) |
+| 07 | [Lesson 7: Streaming](lessons/07-streaming/README.md) |
+| 08 | [Lesson 8: Controlling model output](lessons/08-controlling-model-output/README.md) |
+| 09 | [Lesson 9: Structured data](lessons/09-structured-data/README.md) |
+| 10 | [Lesson 10: Prompt evaluation](lessons/10-prompt-evaluation/README.md) |
+| 11 | [Lesson 11: A typical eval workflow](lessons/11-a-typical-eval-workflow/README.md) |
+| 12 | [Lesson 12: Generating test datasets](lessons/12-generating-test-datasets/README.md) |
+| 13 | [Lesson 13: Running the eval](lessons/13-running-the-eval/README.md) |
+| 14 | [Lesson 14: Model-based grading](lessons/14-model-based-grading/README.md) |
+| 15 | [Lesson 15: Code-based grading](lessons/15-code-based-grading/README.md) |
+| 16 | [Lesson 16: Prompt engineering](lessons/16-prompt-engineering/README.md) |
+| 17 | [Lesson 17: Being clear and direct](lessons/17-being-clear-and-direct/README.md) |
+| 18 | [Lesson 18: Being specific](lessons/18-being-specific/README.md) |
+| 19 | [Lesson 19: Structure with XML tags](lessons/19-structure-with-xml-tags/README.md) |
+| 20 | [Lesson 20: Providing examples](lessons/20-providing-examples/README.md) |
+| 21 | [Lesson 21: Introducing tool use](lessons/21-introducing-tool-use/README.md) |
+| 22 | [Lesson 22: Tool functions](lessons/22-tool-functions/README.md) |
+| 23 | [Lesson 23: JSON schema for tools](lessons/23-json-schema-for-tools/README.md) |
+| 24 | [Lesson 24: Handling tool use responses](lessons/24-handling-tool-use-responses/README.md) |
+| 25 | [Lesson 25: Running tool functions](lessons/25-running-tool-functions/README.md) |
+| 26 | [Lesson 26: Sending tool results](lessons/26-sending-tool-results/README.md) |
+| 27 | [Lesson 27: Multi-turn conversations with tools](lessons/27-multi-turn-conversations-with-tools/README.md) |
+| 28 | [Lesson 28: Adding multiple tools](lessons/28-adding-multiple-tools/README.md) |
+| 29 | [Lesson 29: Batch tool use](lessons/29-batch-tool-use/README.md) |
+| 30 | [Lesson 30: Structured data with tools](lessons/30-structured-data-with-tools/README.md) |
+| 31 | [Lesson 31: Flexible tool extraction](lessons/31-flexible-tool-extraction/README.md) |
+| 32 | [Lesson 32: The text editor tool](lessons/32-the-text-editor-tool/README.md) |
+| 33 | [Lesson 33: Introducing RAG](lessons/33-introducing-retrieval-augmented-generation/README.md) |
+| 34 | [Lesson 34: Text chunking strategies](lessons/34-text-chunking-strategies/README.md) |
+| 35 | [Lesson 35: Text embeddings](lessons/35-text-embeddings/README.md) |
+| 36 | [Lesson 36: The full RAG flow](lessons/36-the-full-rag-flow/README.md) |
+| 37 | [Lesson 37: Implementing the RAG flow](lessons/37-implementing-the-rag-flow/README.md) |
+| 38 | [Lesson 38: BM25 lexical search](lessons/38-bm25-lexical-search/README.md) |
+| 39 | [Lesson 39: A multi-search RAG pipeline](lessons/39-a-multi-search-rag-pipeline/README.md) |
+| 40 | [Lesson 40: Reranking results](lessons/40-reranking-results/README.md) |
+| 41 | [Lesson 41: Contextual retrieval](lessons/41-contextual-retrieval/README.md) |
+| 42 | [Lesson 42: Extended thinking](lessons/42-extended-thinking/README.md) |
+| 43 | [Lesson 43: Image support](lessons/43-image-support/README.md) |
+| 44 | [Lesson 44: PDF support](lessons/44-pdf-support/README.md) |
+| 45 | [Lesson 45: Citations](lessons/45-citations/README.md) |
+| 46 | [Lesson 46: Prompt caching](lessons/46-prompt-caching/README.md) |
+| 47 | [Lesson 47: Rules of prompt caching](lessons/47-rules-of-prompt-caching/README.md) |
+| 48 | [Lesson 48: Introducing MCP](lessons/48-introducing-mcp/README.md) |
+| 49 | [Lesson 49: MCP clients](lessons/49-mcp-clients/README.md) |
+| 50 | [Lesson 50: Project setup](lessons/50-project-setup/README.md) |
+| 51 | [Lesson 51: Defining tools with MCP](lessons/51-defining-tools-with-mcp/README.md) |
+| 52 | [Lesson 52: The server inspector](lessons/52-the-server-inspector/README.md) |
+| 53 | [Lesson 53: Implementing a client](lessons/53-implementing-a-client/README.md) |
+| 54 | [Lesson 54: Defining resources](lessons/54-defining-resources/README.md) |
+| 55 | [Lesson 55: Accessing resources](lessons/55-accessing-resources/README.md) |
+| 56 | [Lesson 56: Defining prompts](lessons/56-defining-prompts/README.md) |
+| 57 | [Lesson 57: Prompts in the client](lessons/57-prompts-in-the-client/README.md) |
+| 58 | [Lesson 58: MCP review](lessons/58-mcp-review/README.md) |
+| 59 | [Lesson 59: CLD Code in action](lessons/59-CLD-code-in-action/README.md) |
+| 60 | [Lesson 60: Enhancements with MCP servers](lessons/60-enhancements-with-mcp-servers/README.md) |
+| 61 | [Lesson 61: Parallelizing CLD Code](lessons/61-parallelizing-CLD-code/README.md) |
+| 62 | [Lesson 62: Automated debugging](lessons/62-automated-debugging/README.md) |
+| 63 | [Lesson 63: Computer use](lessons/63-computer-use/README.md) |
+| 64 | [Lesson 64: How computer use works](lessons/64-how-computer-use-works/README.md) |
+| 65 | [Lesson 65: Qualities of agents](lessons/65-qualities-of-agents/README.md) |
+
 ## Next module
 
 Next: [Module 12: CLD on Google Cloud](../12-CLD-on-google-cloud/README.md).
